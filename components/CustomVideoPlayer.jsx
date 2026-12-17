@@ -54,7 +54,13 @@ export function CustomVideoPlayer({
   // showControlsRef mirrors showControls synchronously so timer callbacks
   // and click handlers never read a stale closure value.
   const showControlsRef = useRef(true);
-  const setControls = (val) => { showControlsRef.current = val; setShowControls(val); };
+  const setControls = (val) => {
+    showControlsRef.current = val;
+    setShowControls(val);
+    if (val && videoRef.current) {
+      setCurrentTime(videoRef.current.currentTime || 0);
+    }
+  };
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [showSpeedPresets, setShowSpeedPresets] = useState(false);
   const [volume, setVolume] = useState(1);
@@ -821,7 +827,7 @@ export function CustomVideoPlayer({
               if (videoRef.current) {
                 const ct = videoRef.current.currentTime;
                 const dur = videoRef.current.duration || 0;
-                if (!isDraggingTimeline.current) {
+                if (!isDraggingTimeline.current && showControlsRef.current) {
                   const now = performance.now();
                   if (now - lastTimeUiUpdateRef.current >= 250 || ct === 0 || ct >= dur) {
                     lastTimeUiUpdateRef.current = now;

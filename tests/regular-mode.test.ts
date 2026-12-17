@@ -313,33 +313,15 @@ test('Category Galleries: clicking groups, items, lightbox controls, and back bu
           const downloadBtnCount = await page.locator('button[aria-label="Download"]').count();
           assert.equal(downloadBtnCount, 0, 'Admin-only Download button must not appear in regular mode');
 
-          // Test Zoom buttons if this is an image (Zoom in button exists)
-          const zoomInBtn = page.locator('button[aria-label="Zoom in"]');
-          if ((await zoomInBtn.count()) > 0) {
-            await measureOpen(`Lightbox Zoom In (${groupTitle})`, category, async () => {
-              await zoomInBtn.click();
-              await page.locator('text=150%').waitFor({ state: 'visible' });
-            });
+          // Ensure zoom controls pill is removed
+          assert.equal(await page.locator('button[aria-label="Zoom in"]').count(), 0);
 
-            const resetZoomBtn = page.locator('button[aria-label="Reset zoom"]');
-            await measureOpen(`Lightbox Reset Zoom (${groupTitle})`, category, async () => {
-              await resetZoomBtn.click();
-              await page.locator('text=100%').waitFor({ state: 'visible' });
+          // Video player controls if visible and toggle Play/Pause
+          const playPauseBtn = page.locator('button[title="Play"], button[title="Pause"]').first();
+          if ((await playPauseBtn.count()) > 0 && (await playPauseBtn.isVisible())) {
+            await measureOpen(`Video Player Play/Pause (${groupTitle})`, category, async () => {
+              await playPauseBtn.click({ force: true });
             });
-
-            await measureOpen(`Lightbox Zoom In -> Out (${groupTitle})`, category, async () => {
-              await zoomInBtn.click();
-              await page.locator('button[aria-label="Zoom out"]').click();
-              await page.locator('text=100%').waitFor({ state: 'visible' });
-            });
-          } else {
-            // Video lightbox: verify video player controls if visible and toggle Play/Pause
-            const playPauseBtn = page.locator('button[title="Play"], button[title="Pause"]').first();
-            if ((await playPauseBtn.count()) > 0 && (await playPauseBtn.isVisible())) {
-              await measureOpen(`Video Player Play/Pause (${groupTitle})`, category, async () => {
-                await playPauseBtn.click({ force: true });
-              });
-            }
           }
 
           // Test Next / Previous buttons if multiple items exist

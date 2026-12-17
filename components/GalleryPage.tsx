@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight, ArrowLeft, Play, ZoomIn, ZoomOut, RotateCcw, Download } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ArrowLeft, Play, Download } from 'lucide-react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Footer from './Footer';
@@ -415,11 +415,9 @@ function Lightbox({
   return createPortal(
     <div 
       className="fixed inset-0 z-[99999] bg-black/95 flex items-center justify-center animate-fadeIn touch-none select-none"
-      style={{ zoom: 1.3333 }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onWheel={handleWheel}
       onClick={onClose}
     >
       <button 
@@ -449,24 +447,9 @@ function Lightbox({
       <div 
         className="relative w-full h-full flex items-center justify-center p-2 md:p-6" 
         onClick={(e) => e.stopPropagation()}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        onDoubleClick={toggleDoubleZoom}
       >
         {/* Main Video / Image container — fills viewport cleanly */}
-        <div
-          className={`w-[92vw] h-[86vh] flex items-center justify-center ${currentIsVideo ? '' : 'transition-transform duration-150 ease-out'}`}
-          style={
-            !currentIsVideo
-              ? {
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                  cursor: zoom > 1 ? 'grab' : 'zoom-in',
-                }
-              : undefined
-          }
-        >
+        <div className="w-[94vw] h-[92vh] flex items-center justify-center">
           <AssetWithFade 
             src={currentItem.url} 
             alt={currentItem.description || `Artwork ${currentIndex + 1}`} 
@@ -477,7 +460,7 @@ function Lightbox({
           />
         </div>
 
-        {/* Floating Info, Zoom Controls & Page Indicator */}
+        {/* Floating Info & Page Indicator */}
         <div className="fixed top-5 left-5 right-20 md:top-8 md:left-8 md:right-24 flex items-center gap-3 pointer-events-none z-[150]">
           {/* Description & Date Badge */}
           {(currentItem.description || currentItem.date) && (
@@ -495,47 +478,12 @@ function Lightbox({
             </div>
           )}
 
-          {/* Zoom Controls (Images only) */}
-          {!currentIsVideo && (
-            <div className="ml-auto flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-white/15 pointer-events-auto">
-              <button
-                type="button"
-                onClick={() => setZoom(z => { const n = Math.max(1, Number((z - 0.5).toFixed(2))); if (n === 1) setPan({ x: 0, y: 0 }); return n; })}
-                className="p-1 text-white/80 hover:text-white transition-colors"
-                aria-label="Zoom out"
-              >
-                <ZoomOut size={16} />
-              </button>
-              <span className="text-white/80 text-[11px] font-bold min-w-[38px] text-center">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoom(z => Math.min(3.5, Number((z + 0.5).toFixed(2))))}
-                className="p-1 text-white/80 hover:text-white transition-colors"
-                aria-label="Zoom in"
-              >
-                <ZoomIn size={16} />
-              </button>
-              {zoom > 1 && (
-                <button
-                  type="button"
-                  onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
-                  className="p-1 text-[#48ABBF] hover:text-white transition-colors"
-                  aria-label="Reset zoom"
-                >
-                  <RotateCcw size={15} />
-                </button>
-              )}
-            </div>
-          )}
-
           {/* Admin-Only Download Button */}
           {isAdmin && (
             <button
               type="button"
               onClick={handleDownload}
-              className={`bg-black/70 hover:bg-[#48ABBF] hover:text-[#051C30] backdrop-blur-md p-2 rounded-full border border-white/15 text-white transition-all pointer-events-auto shrink-0 ${currentIsVideo ? 'ml-auto' : ''}`}
+              className="ml-auto bg-black/70 hover:bg-[#48ABBF] hover:text-[#051C30] backdrop-blur-md p-2 rounded-full border border-white/15 text-white transition-all pointer-events-auto shrink-0"
               title="Download (Admin Only)"
               aria-label="Download"
             >
@@ -544,13 +492,13 @@ function Lightbox({
           )}
 
           {/* Page Indicator */}
-          <div className={`bg-black/70 backdrop-blur-md px-4 py-2 rounded-full border border-white/15 text-white/80 text-[11px] font-black tracking-[0.25em] uppercase pointer-events-auto shrink-0 ${currentIsVideo && !isAdmin ? 'ml-auto' : ''}`}>
+          <div className={`bg-black/70 backdrop-blur-md px-4 py-2 rounded-full border border-white/15 text-white/80 text-[11px] font-black tracking-[0.25em] uppercase pointer-events-auto shrink-0 ${!isAdmin ? 'ml-auto' : ''}`}>
             {currentIndex + 1} / {images.length}
           </div>
         </div>
       </div>
     </div>,
-    document.body
+    document.documentElement
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { usePathname } from "next/navigation";
+import { useState, useRef } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 
 const navLinks = [
@@ -15,14 +15,22 @@ const navLinks = [
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
+  const router = useRouter();
+  const prefetchedRef = useRef<Set<string>>(new Set());
   if (pathname?.startsWith('/admin')) return null;
   const isDark = pathname !== "/";
+
+  const prefetchOnHover = (href: string) => {
+    if (href.startsWith('#') || prefetchedRef.current.has(href)) return;
+    prefetchedRef.current.add(href);
+    router.prefetch(href);
+  };
 
   return (
     <nav className={`navbar ${isDark ? "dark-nav" : ""}`}>
       <div className="navbar-inner">
         {/* Logo */}
-        <Link href="/" className="logo-container">
+        <Link href="/" prefetch={process.env.NODE_ENV === "production" ? undefined : false} onMouseEnter={() => prefetchOnHover("/")} className="logo-container">
           <span className="site-logo">Naya Al-Khoury</span>
         </Link>
 
@@ -32,7 +40,8 @@ export default function Navbar() {
             <li key={link.href}>
               <Link 
                 href={link.href} 
-                prefetch={false}
+                prefetch={process.env.NODE_ENV === "production" ? undefined : false}
+                onMouseEnter={() => prefetchOnHover(link.href)}
                 className={`nav-link ${isDark ? "!text-white hover:!text-[#48ABBF]" : ""}`}
                 onClick={(e) => {
                   if (link.href.startsWith("#")) {
@@ -81,7 +90,7 @@ export default function Navbar() {
             <li key={link.href}>
               <Link
                 href={link.href}
-                prefetch={false}
+                prefetch={process.env.NODE_ENV === "production" ? undefined : false}
                 className="mobile-nav-link"
                 onClick={(e) => {
                   if (link.href.startsWith("#")) {

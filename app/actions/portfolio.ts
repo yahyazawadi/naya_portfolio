@@ -140,6 +140,70 @@ export async function getPortfolioGroups(category: string) {
   }
 }
 
+export async function getPortfolioGroupSummaries(category: string) {
+  try {
+    const context = getRequestContext();
+    const db = context?.env?.DB || (process.env as any).DB;
+
+    if (!db) {
+      console.warn("D1 Database binding 'DB' not found during fetch");
+      return [];
+    }
+
+    const { results } = await db.prepare(
+      `SELECT id, category, title, description, date, display_order, cover_image,
+              json_array_length(images) AS image_count
+       FROM portfolio_groups
+       WHERE category = ?
+       ORDER BY display_order ASC, created_at DESC`
+    )
+    .bind(category)
+    .all();
+
+    return results.map((row: any) => ({
+      id: String(row.id),
+      category: row.category,
+      title: row.title,
+      description: row.description || '',
+      date: row.date || '',
+      displayOrder: row.display_order || 0,
+      coverImage: row.cover_image,
+      imageCount: Number(row.image_count || 0),
+      images: [],
+    }));
+  } catch (err) {
+    console.error("[Portfolio Action] Summary Fetch Error:", err);
+    return [];
+  }
+}
+
+export async function getPortfolioGroupImages(groupId: string | number) {
+  try {
+    const context = getRequestContext();
+    const db = context?.env?.DB || (process.env as any).DB;
+
+    if (!db) {
+      console.warn("D1 Database binding 'DB' not found during group images fetch");
+      return [];
+    }
+
+    const row = await db.prepare(
+      "SELECT images FROM portfolio_groups WHERE id = ?"
+    )
+    .bind(Number(groupId))
+    .first() as { images?: string } | null;
+
+    if (!row?.images) return [];
+    const rawImages = JSON.parse(row.images);
+    return Array.isArray(rawImages)
+      ? rawImages.map((img: any) => (typeof img === 'string' ? { url: img, description: '' } : img))
+      : [];
+  } catch (err) {
+    console.error("[Portfolio Action] Group Images Fetch Error:", err);
+    return [];
+  }
+}
+
 export async function getAllPortfolioGroups() {
   try {
     const context = getRequestContext();
@@ -151,7 +215,7 @@ export async function getAllPortfolioGroups() {
     }
 
     const { results } = await db.prepare(
-      "SELECT * FROM portfolio_groups ORDER BY created_at DESC"
+      "SELECT * FROM portfolio_groups ORDER BY display_order ASC, created_at DESC"
     )
     .all();
 

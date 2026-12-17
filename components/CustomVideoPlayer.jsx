@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { parseSubtitles, getActiveCue } from '../utils/subtitleParser';
 
 // Safe fallbacks for external LMS/Supabase services
@@ -9,6 +9,8 @@ const supabase = {
   })
 };
 const getSecureVideoUrl = async (lessonId, courseId) => null;
+
+const EMPTY_TRACKS = [];
 
 export function CustomVideoPlayer({ 
   videoUrl = '', 
@@ -28,7 +30,7 @@ export function CustomVideoPlayer({
   userId = null, 
   lessonId = null, 
   courseId = null, 
-  tracks = [], 
+  tracks = EMPTY_TRACKS, 
   onEnded = undefined, 
   onLoadedData = undefined, 
   onVideoCompleted = undefined 
@@ -38,12 +40,14 @@ export function CustomVideoPlayer({
   const [resolving, setResolving] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const autoCompletedRef = useRef(false);
+  const lastTimeUiUpdateRef = useRef(0);
   const videoRef = useRef(null);
   const containerRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(muted);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [showControls, setShowControls] = useState(true);
   // showControlsRef mirrors showControls synchronously so timer callbacks
   // and click handlers never read a stale closure value.
@@ -76,7 +80,15 @@ export function CustomVideoPlayer({
   });
 
   useEffect(() => {
+    setIsMuted(muted);
+    if (videoRef.current) {
+      videoRef.current.muted = muted;
+    }
+  }, [muted]);
+
+  useEffect(() => {
     setIsPlaying(false);
+    setIsBuffering(Boolean(finalSrc));
     setCurrentTime(0);
     setDuration(0);
     setPlaybackSpeed(1);
@@ -518,15 +530,15 @@ export function CustomVideoPlayer({
   // Handle track loading & parsing (supports .vtt, .srt, or inline content)
   useEffect(() => {
     if (selectedTrackId === 'off') {
-      setParsedCues([]);
-      setActiveCue(null);
+      setParsedCues(prev => (prev.length > 0 ? [] : prev));
+      setActiveCue(prev => (prev !== null ? null : prev));
       return;
     }
 
     const currentTrack = tracks.find(t => t.id === selectedTrackId);
     if (!currentTrack) {
-      setParsedCues([]);
-      setActiveCue(null);
+      setParsedCues(prev => (prev.length > 0 ? [] : prev));
+      setActiveCue(prev => (prev !== null ? null : prev));
       return;
     }
 
@@ -597,13 +609,15 @@ export function CustomVideoPlayer({
         minHeight: isFullscreen ? '100vh' : 'auto',
         flexShrink: 0,
         background: '#000000',
-        borderRadius: isFullscreen ? '0' : '8px',
+        borderRadius: isFullscreen ? '0' : '12px',
         overflow: 'hidden',
         position: 'relative',
-        border: isFullscreen ? 'none' : '1px solid rgba(0, 76, 109, 0.12)',
+        border: 'none',
         cursor: (isPlaying && !showControls) ? 'none' : 'default'
       }}
     >
+      {/* Static styles memoized so timeupdate renders never re-parse CSS */}
+      {useMemo(() => (
       <style>{`
         .cvp-player-container:fullscreen,
         .cvp-player-container:-webkit-full-screen {
@@ -754,6 +768,7 @@ export function CustomVideoPlayer({
           }
         }
       `}</style>
+      ), [])}
       {(videoLoading || resolving) ? (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '14px', flexDirection: 'column', gap: '12px' }}>
           <div style={{ width: '40px', height: '40px', border: '3px solid rgba(255,255,255,0.2)', borderTop: '3px solid #0b2849', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
@@ -765,20 +780,38 @@ export function CustomVideoPlayer({
             ref={videoRef}
             src={resolvedUrl}
             poster={poster}
-            autoPlay={autoPlay}
+            preload="auto"
             loop={loop}
-            muted={muted || isMuted}
+            muted={isMuted}
             playsInline={playsInline}
-            style={{ width: '100%', height: '100%', objectFit: objectFit || 'contain', cursor: 'pointer' }}
+            style={{ width: '100%', height: '100%', objectFit: objectFit || 'contain', cursor: 'pointer', transform: 'translateZ(0)' }}
             onClick={handleOverlayClick}
             onPlay={() => setIsPlaying(true)}
+            onPlaying={() => setIsBuffering(false)}
+            onWaiting={() => setIsBuffering(true)}
+            onCanPlayThrough={() => {
+              setIsBuffering(false);
+              if (autoPlay && videoRef.current && videoRef.current.paused) {
+                videoRef.current.play().catch(() => {
+                  if (videoRef.current) {
+                    videoRef.current.muted = true;
+                    setIsMuted(true);
+                    videoRef.current.play().catch(() => {});
+                  }
+                });
+              }
+            }}
             onPause={() => setIsPlaying(false)}
             onTimeUpdate={() => {
               if (videoRef.current) {
                 const ct = videoRef.current.currentTime;
                 const dur = videoRef.current.duration || 0;
                 if (!isDraggingTimeline.current) {
-                  setCurrentTime(ct);
+                  const now = performance.now();
+                  if (now - lastTimeUiUpdateRef.current >= 250 || ct === 0 || ct >= dur) {
+                    lastTimeUiUpdateRef.current = now;
+                    setCurrentTime(ct);
+                  }
                 }
 
                 if (parsedCues.length > 0) {
@@ -815,6 +848,7 @@ export function CustomVideoPlayer({
               flushTelemetry();
             }}
             onLoadedData={() => {
+              setIsBuffering(false);
               if (onLoadedData) onLoadedData();
             }}
             onLoadedMetadata={() => {
@@ -822,9 +856,16 @@ export function CustomVideoPlayer({
             }}
             onError={(e) => {
               console.error('Video load error:', e.target.error);
+              setIsBuffering(false);
               setVideoError(true);
             }}
           />
+
+          {isBuffering && (
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', zIndex: 25, background: 'rgba(0,0,0,0.25)' }}>
+              <div style={{ width: '44px', height: '44px', border: '3px solid rgba(255,255,255,0.2)', borderTop: '3px solid #48ABBF', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+            </div>
+          )}
 
           {/* Subtitle / Closed Caption Overlay (Broadcast Standard) */}
           {activeCue && (
@@ -877,9 +918,10 @@ export function CustomVideoPlayer({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: 'rgba(255, 255, 255, 0.95)',
-                  border: 'none',
-                  color: '#0b2849',
+                  background: 'rgba(5, 28, 48, 0.85)',
+                  border: '1.5px solid rgba(72, 171, 191, 0.65)',
+                  color: '#ffffff',
+                  backdropFilter: 'blur(8px)',
                   transition: 'background 0.2s ease, color 0.2s ease, transform 0.2s ease',
                   cursor: 'pointer',
                   touchAction: 'manipulation',
@@ -898,13 +940,13 @@ export function CustomVideoPlayer({
                   resetControlsTimer();
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.background = '#0b2849';
-                  e.currentTarget.style.color = '#ffffff';
+                  e.currentTarget.style.background = '#48ABBF';
+                  e.currentTarget.style.color = '#051C30';
                   e.currentTarget.style.transform = 'scale(1.08)';
                 }}
                 onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.95)';
-                  e.currentTarget.style.color = '#0b2849';
+                  e.currentTarget.style.background = 'rgba(5, 28, 48, 0.85)';
+                  e.currentTarget.style.color = '#ffffff';
                   e.currentTarget.style.transform = 'scale(1)';
                 }}
               >
@@ -913,7 +955,7 @@ export function CustomVideoPlayer({
                     <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
                   </svg>
                 ) : (
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style={{ marginLeft: '3px' }}>
                     <path d="M8 5v14l11-7z"/>
                   </svg>
                 )}
@@ -996,8 +1038,8 @@ export function CustomVideoPlayer({
                       top: 0,
                       width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%`,
                       height: '100%',
-                      background: 'linear-gradient(90deg, #0b2849, #1b4b7a)',
-                      border: '1px solid rgba(255,255,255,0.4)',
+                      background: 'linear-gradient(90deg, #48ABBF, #3FE2FF)',
+                      border: 'none',
                       boxSizing: 'border-box',
                       borderRadius: '3px'
                     }}
@@ -1011,7 +1053,7 @@ export function CustomVideoPlayer({
                       width: '12px',
                       height: '12px',
                       borderRadius: '50%',
-                      background: '#0b2849',
+                      background: '#48ABBF',
                       border: '2px solid #ffffff',
                       boxSizing: 'border-box',
                       pointerEvents: 'none'
@@ -1046,6 +1088,9 @@ export function CustomVideoPlayer({
                 {/* Speed, Volume, Tools, and Fullscreen buttons */}
                 <div className="cvp-btn-row-right" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   
+                  {/* LMS-only tools (Copy Frame, PiP, Speed) hidden in portfolio mode when no lessonId */}
+                  {lessonId && (
+                    <>
                   {/* Copy Frame Button (Desktop Only) */}
                   <button 
                     className="cvp-desktop-only"
@@ -1236,6 +1281,8 @@ export function CustomVideoPlayer({
                       <span>{playbackSpeed.toFixed(1)}x</span>
                     </button>
                   </div>
+                    </>
+                  )}
 
                   {/* Volume Selection */}
                   <div 
@@ -1341,7 +1388,8 @@ export function CustomVideoPlayer({
                     </button>
                   </div>
 
-                  {/* CC Subtitles Selection */}
+                  {/* CC Subtitles Selection (only shown when subtitle tracks exist) */}
+                  {tracks.length > 0 && (
                   <div 
                     className="cvp-popover-anchor"
                     style={{ position: 'relative', display: 'flex', alignItems: 'center', padding: '10px', margin: '-10px' }}
@@ -1485,6 +1533,7 @@ export function CustomVideoPlayer({
                       )}
                     </button>
                   </div>
+                  )}
 
                   <button 
                     title={lang === 'ar' ? (isFullscreen ? 'تصغير الشاشة' : 'تكبير الشاشة') : (isFullscreen ? 'Exit Fullscreen' : 'Fullscreen')}

@@ -60,8 +60,10 @@ img {
     overflow-x: hidden;
     position: relative;
     background-color: #0B1D32;
-    
-    /* ── Instant Zoom (No Flicker) ── */
+  }
+
+  body {
+    /* Designed at 75% scale (applied to body only so it doesn't compound with html) */
     zoom: 75%;
   }
 

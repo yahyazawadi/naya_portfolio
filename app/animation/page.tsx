@@ -1,5 +1,5 @@
 import GalleryPage from '../../components/GalleryPage';
-import { getPortfolioGroups } from '../actions/portfolio';
+import { getPortfolioGroupSummaries } from '../actions/portfolio';
 
 import type { Metadata } from "next";
 
@@ -10,9 +10,10 @@ export const metadata: Metadata = {
 
 // Disabled edge runtime for local dev stability
 // export const runtime = 'edge';
+export const revalidate = 60;
 
 export default async function AnimationPage() {
-  const groups = await getPortfolioGroups('animation');
+  const groups = await getPortfolioGroupSummaries('animation');
   
   return <GalleryPage title="Animations & Motion Graphics" groups={groups} />;
 }

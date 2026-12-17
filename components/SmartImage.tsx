@@ -3,10 +3,19 @@
 import { useState, useEffect, useRef } from 'react';
 import Image, { ImageProps } from 'next/image';
 import { RefreshCw, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { isAdminSession } from '../app/actions/auth';
 
 interface SmartImageProps extends Omit<ImageProps, 'src'> {
   src: string;
   onConverted?: (newUrl: string) => void;
+}
+
+let cachedAdminPromise: Promise<boolean> | null = null;
+export function getCachedIsAdmin(): Promise<boolean> {
+  if (!cachedAdminPromise) {
+    cachedAdminPromise = isAdminSession().catch(() => false);
+  }
+  return cachedAdminPromise;
 }
 
 export default function SmartImage({ src, alt, className, onConverted, ...props }: SmartImageProps) {
@@ -15,27 +24,33 @@ export default function SmartImage({ src, alt, className, onConverted, ...props 
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [currentSrc, setCurrentSrc] = useState(src);
 
+  const imgRef = useRef<HTMLImageElement>(null);
+
   const isWebP = typeof currentSrc === 'string' && currentSrc.toLowerCase().endsWith('.webp');
   const isDataUrl = typeof currentSrc === 'string' && currentSrc.startsWith('data:');
   // Show to admin only for non-webp images
   const shouldShowIcon = isAdmin && !isWebP && !isDataUrl && !currentSrc.includes('blob:');
 
   useEffect(() => {
-    const checkAdmin = () => {
-      const isAdminCookie = document.cookie.split(';').some(c => c.trim().startsWith('admin_session=authenticated'));
-      setIsAdmin(isAdminCookie);
-    };
-    checkAdmin();
-  }, []);
+    if (isWebP || isDataUrl || currentSrc.includes('blob:')) return;
+    getCachedIsAdmin().then(setIsAdmin);
+  }, [isWebP, isDataUrl, currentSrc]);
 
   useEffect(() => {
     setCurrentSrc(src);
   }, [src]);
 
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0 && typeof props.onLoad === 'function') {
+      props.onLoad({ currentTarget: img } as any);
+    }
+  }, [currentSrc]);
+
   const handleConvert = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    
+
     if (isConverting) return;
 
     // Confirm if already WebP
@@ -54,7 +69,7 @@ export default function SmartImage({ src, alt, className, onConverted, ...props 
       // 2. Convert to WebP in browser
       const img = new (window as any).Image();
       const objectUrl = URL.createObjectURL(blob);
-      
+
       const webpBlob = await new Promise<Blob>((resolve, reject) => {
         img.onload = () => {
           const canvas = document.createElement('canvas');
@@ -119,20 +134,24 @@ export default function SmartImage({ src, alt, className, onConverted, ...props 
 
   return (
     <div className={`relative group/smart-image overflow-hidden ${className}`}>
-      <img 
+      <img
         {...(props as any)}
+        ref={imgRef}
         src={currentSrc}
         alt={alt}
-        className={`w-full h-full transition-transform duration-700 ${className?.includes('object-contain') ? 'object-contain' : 'object-cover'} ${className?.includes('lightbox-image') ? '' : 'group-hover/smart-image:scale-105'}`}
+        loading={(props as any).loading ?? (className?.includes('lightbox-image') ? 'eager' : 'lazy')}
+        decoding="async"
+        fetchPriority={(props as any).fetchPriority ?? (className?.includes('lightbox-image') ? 'high' : 'auto')}
+        className={`w-full h-full transition-transform duration-300 ${className?.includes('object-contain') ? 'object-contain' : 'object-cover'} ${className?.includes('lightbox-image') ? '' : 'group-hover/smart-image:scale-105'}`}
       />
-      
+
       {shouldShowIcon && (
         <div className="absolute top-2 right-2 flex items-center gap-2 z-50">
           {/* Label that slides out on hover */}
           <span className="bg-black/80 text-[10px] text-white font-bold px-2 py-1.5 rounded-lg backdrop-blur-md opacity-0 group-hover/smart-image:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
             {isWebP ? 'RE-OPTIMIZE' : 'CONVERT TO WEBP'}
           </span>
-          
+
           <button
             type="button"
             onClick={handleConvert}

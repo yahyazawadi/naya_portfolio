@@ -1,11 +1,17 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { X, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { X, ChevronLeft, ChevronRight, ArrowLeft, Play, ZoomIn, ZoomOut, RotateCcw, Download } from 'lucide-react';
 import { useSearchParams, useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import Footer from './Footer';
-import SmartImage from './SmartImage';
-import CustomVideoPlayer from './CustomVideoPlayer';
+import SmartImage, { getCachedIsAdmin } from './SmartImage';
+import { getPortfolioGroupImages } from '../app/actions/portfolio';
+
+const CustomVideoPlayer = dynamic(() => import('./CustomVideoPlayer'), {
+  ssr: false,
+});
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export interface GalleryItem {
@@ -22,6 +28,7 @@ export interface ArtGroup {
   date?: string;
   coverImage: string;
   coverThumbnailUrl?: string;
+  imageCount?: number;
   images: GalleryItem[];
 }
 
@@ -60,7 +67,9 @@ function AssetWithFade({
   onEnded, 
   isPlaying, 
   loop = false,
-  poster
+  poster,
+  onDimensions,
+  eager = false,
 }: { 
   src: string, 
   alt: string, 
@@ -69,7 +78,9 @@ function AssetWithFade({
   onEnded?: () => void, 
   isPlaying?: boolean, 
   loop?: boolean,
-  poster?: string
+  poster?: string,
+  onDimensions?: (ratio: number) => void,
+  eager?: boolean,
 }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const video = isVideo(src);
@@ -102,7 +113,6 @@ function AssetWithFade({
           <CustomVideoPlayer
             src={cleanVideoUrl(src)}
             poster={posterUrl}
-            title={alt}
             autoPlay={true}
             loop={loop}
             muted={false}
@@ -113,36 +123,58 @@ function AssetWithFade({
             objectFit="contain"
           />
         ) : (
-          <>
-            <CustomVideoPlayer
-              src={cleanVideoUrl(src)}
-              poster={posterUrl}
-              autoPlay={isPlaying}
-              loop={loop}
-              muted={true}
-              playsInline
-              controlsAlwaysHidden={true}
-              className={className}
-              onEnded={onEnded}
-              onLoadedData={() => setIsLoaded(true)}
-              objectFit="cover"
-            />
-            {posterUrl && (
+          <div className="relative w-full h-full">
+            {posterUrl ? (
               <img
                 src={posterUrl}
                 alt={alt}
-                onLoad={() => setIsLoaded(true)}
-                className={`${className} absolute inset-0 w-full h-full object-cover transition-opacity duration-500 pointer-events-none ${isPlaying ? 'opacity-0' : 'opacity-100'}`}
+                loading={eager ? 'eager' : 'lazy'}
+                decoding="async"
+                fetchPriority={eager ? 'high' : 'auto'}
+                onLoad={(e) => {
+                  setIsLoaded(true);
+                  if (onDimensions && e.currentTarget.naturalWidth && e.currentTarget.naturalHeight) {
+                    onDimensions(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight);
+                  }
+                }}
+                className={`${className} w-full h-full object-cover`}
+              />
+            ) : (
+              <video
+                src={cleanVideoUrl(src)}
+                preload="none"
+                muted
+                playsInline
+                onLoadedData={() => setIsLoaded(true)}
+                onLoadedMetadata={(e) => {
+                  if (onDimensions && e.currentTarget.videoWidth && e.currentTarget.videoHeight) {
+                    onDimensions(e.currentTarget.videoWidth / e.currentTarget.videoHeight);
+                  }
+                }}
+                className={`${className} w-full h-full object-cover pointer-events-none`}
               />
             )}
-          </>
+            <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover/tile:bg-black/35 transition-colors pointer-events-none">
+              <div className="w-12 h-12 md:w-14 md:h-14 rounded-full bg-black/65 border border-white/25 backdrop-blur-md flex items-center justify-center text-white shadow-xl group-hover/tile:scale-110 transition-transform">
+                <Play size={22} className="ml-0.5 fill-white" />
+              </div>
+            </div>
+          </div>
         )
       ) : (
         <SmartImage
           src={src}
           alt={alt}
-          onLoad={() => setIsLoaded(true)}
-          className={`${className} transition-all duration-700 ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
+          loading={eager || isLightbox ? 'eager' : 'lazy'}
+          fetchPriority={eager || isLightbox ? 'high' : 'auto'}
+          onLoad={(e: any) => {
+            setIsLoaded(true);
+            const target = e?.currentTarget;
+            if (onDimensions && target?.naturalWidth && target?.naturalHeight) {
+              onDimensions(target.naturalWidth / target.naturalHeight);
+            }
+          }}
+          className={`${className} transition-opacity duration-150 ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
           onConverted={onConverted}
         />
       )}
@@ -156,69 +188,69 @@ function AssetWithFade({
 // ─── GroupCard ─────────────────────────────────────────────────────────────────
 function GroupCard({
   group,
-  index,
   onSelect,
+  onPrefetch,
   onConverted,
+  eager = false,
 }: {
   group: ArtGroup;
-  index: number;
   onSelect: () => void;
+  onPrefetch?: () => void;
   onConverted: (oldUrl: string, newUrl: string) => void;
+  eager?: boolean;
 }) {
-  const isLTR = index % 2 === 0;
-
-  const textBlock = (
-    <div className="flex-1 flex flex-col items-center md:items-start gap-4 py-2 md:py-4">
-      <h2
-        className="font-grover text-[#48ABBF] text-[44px] md:text-[48px] lg:text-[60px] leading-tight text-center md:text-left"
-      >
-        {group.title}:
-      </h2>
-      {group.date && (
-        <div className="flex items-center justify-center md:justify-start gap-2 text-white/40 text-[13px] lg:text-[16px] font-bold tracking-widest uppercase">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#48ABBF]/40" />
-          {group.date}
-        </div>
-      )}
-      <p className="text-white/75 text-[16px] md:text-[17px] lg:text-[22px] leading-relaxed max-w-[500px] lg:max-w-[700px] text-center md:text-left">
-        {group.description}
-      </p>
-    </div>
-  );
-
-  const imageBlock = (
-    <div
-      className="flex-[1.4] w-full cursor-pointer group/img border border-white/10 p-1 bg-white/5 rounded-lg overflow-hidden shadow-2xl"
-    >
-      <div 
-        className="relative overflow-hidden group-hover/img:scale-[1.02] transition-transform duration-500 rounded-md"
-        onClick={onSelect}
-      >
-        <AssetWithFade 
-          src={group.coverImage} 
-          alt={group.title} 
-          className="w-full h-[300px] md:h-[340px] lg:h-[380px] object-cover" 
-          onConverted={(newUrl) => onConverted(group.coverImage, newUrl)}
-          poster={group.coverThumbnailUrl}
-        />
-        <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/40 transition-all duration-300 flex items-center justify-center">
-          <span className="text-white text-[16px] font-semibold opacity-0 group-hover/img:opacity-100 transition-opacity duration-300 bg-[#48ABBF]/80 px-6 py-3 rounded-full backdrop-blur-sm tracking-wide">
-            View Gallery →
-          </span>
-        </div>
-      </div>
-    </div>
-  );
+  const cleanTitle = group.title.replace(/:+$/, '');
+  const coverSrc = !isVideo(group.coverImage) && group.coverThumbnailUrl
+    ? group.coverThumbnailUrl
+    : group.coverImage;
+  const workCount = group.imageCount ?? group.images.length;
 
   return (
     <div
-      className={`w-full flex flex-col md:flex-row items-center gap-10 md:gap-12 lg:gap-20
-        py-12 md:py-16 px-6 md:px-16 lg:px-28
-        border-b border-white/5 last:border-b-0
-        ${isLTR ? 'md:flex-row' : 'md:flex-row-reverse'}`}
+      onClick={onSelect}
+      onMouseEnter={onPrefetch}
+      className="group/card cursor-pointer flex flex-col"
     >
-      {textBlock}
-      {imageBlock}
+      {/* Standalone Image */}
+      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-white/10 group-hover/card:border-[#48ABBF]/50 shadow-2xl bg-black/20 transition-all duration-300 group-hover/card:scale-[1.015]">
+        <AssetWithFade 
+          src={coverSrc} 
+          alt={cleanTitle} 
+          className="w-full h-full object-cover transition-transform duration-500" 
+          onConverted={(newUrl) => onConverted(group.coverImage, newUrl)}
+          poster={group.coverThumbnailUrl}
+          eager={eager}
+        />
+        <div className="absolute inset-0 bg-black/0 group-hover/card:bg-black/30 transition-all duration-300 flex items-center justify-center">
+          <span className="text-white text-sm md:text-base font-semibold opacity-0 group-hover/card:opacity-100 transition-opacity duration-300 bg-black/70 border border-white/20 px-6 py-2.5 rounded-full backdrop-blur-md tracking-wide">
+            View Gallery →
+          </span>
+        </div>
+        <div className="absolute bottom-3.5 left-3.5">
+          <span className="text-[#051C30] text-xs font-extrabold uppercase tracking-wider bg-[#48ABBF] px-3 py-1 rounded-full shadow-md">
+            {workCount} {workCount === 1 ? 'Work' : 'Works'}
+          </span>
+        </div>
+      </div>
+
+      {/* Standalone Text Below */}
+      <div className="mt-6 md:mt-7 px-1 flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-sans font-bold tracking-tight text-[#48ABBF] group-hover/card:text-[#3FE2FF] transition-colors text-[26px] md:text-[32px] lg:text-[36px] leading-snug">
+            {cleanTitle}
+          </h2>
+          {group.date && (
+            <span className="text-white/40 text-xs md:text-sm font-bold tracking-widest uppercase whitespace-nowrap">
+              {group.date}
+            </span>
+          )}
+        </div>
+        {group.description && group.description.trim().length > 1 && (
+          <p className="text-white/80 text-[18px] md:text-[20px] lg:text-[22px] leading-relaxed line-clamp-2">
+            {group.description}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -227,27 +259,134 @@ function GroupCard({
 function Lightbox({ 
   images, 
   currentIndex, 
+  isAdmin,
   onClose, 
   onNext, 
   onPrev 
 }: { 
   images: GalleryItem[]; 
   currentIndex: number; 
+  isAdmin: boolean;
   onClose: () => void;
   onNext: () => void;
   onPrev: () => void;
 }) {
   const [touchStart, setTouchStart] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [mounted, setMounted] = useState(false);
+  const isDraggingRef = useRef(false);
+  const dragStartRef = useRef({ x: 0, y: 0 });
+  const panStartRef = useRef({ x: 0, y: 0 });
+  const currentItem = images[currentIndex];
+  const currentIsVideo = isVideo(currentItem.url);
 
-  const handleTouchStart = (e: React.TouchEvent) => setTouchStart(e.targetTouches[0].clientX);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Reset zoom & pan when switching slides
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [currentIndex]);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (zoom > 1 && e.targetTouches.length === 1) {
+      isDraggingRef.current = true;
+      dragStartRef.current = { x: e.targetTouches[0].clientX, y: e.targetTouches[0].clientY };
+      panStartRef.current = pan;
+      return;
+    }
+    setTouchStart(e.targetTouches[0].clientX);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (zoom > 1 && isDraggingRef.current && e.targetTouches.length === 1) {
+      const dx = e.targetTouches[0].clientX - dragStartRef.current.x;
+      const dy = e.targetTouches[0].clientY - dragStartRef.current.y;
+      setPan({ x: panStartRef.current.x + dx, y: panStartRef.current.y + dy });
+    }
+  };
+
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStart === null) return;
+    if (isDraggingRef.current) {
+      isDraggingRef.current = false;
+      return;
+    }
+    if (zoom > 1 || touchStart === null) return;
     const touchEnd = e.changedTouches[0].clientX;
     const diff = touchStart - touchEnd;
 
     if (diff > 50) onNext(); // Swipe left
     if (diff < -50) onPrev(); // Swipe right
     setTouchStart(null);
+  };
+
+  const handleWheel = (e: React.WheelEvent) => {
+    if (currentIsVideo) return;
+    e.stopPropagation();
+    const delta = e.deltaY < 0 ? 0.25 : -0.25;
+    setZoom(prev => {
+      const next = Math.min(3.5, Math.max(1, Number((prev + delta).toFixed(2))));
+      if (next === 1) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (zoom <= 1 || currentIsVideo) return;
+    e.preventDefault();
+    isDraggingRef.current = true;
+    dragStartRef.current = { x: e.clientX, y: e.clientY };
+    panStartRef.current = pan;
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!isDraggingRef.current) return;
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = e.clientY - dragStartRef.current.y;
+    setPan({ x: panStartRef.current.x + dx, y: panStartRef.current.y + dy });
+  };
+
+  const handleMouseUp = () => {
+    isDraggingRef.current = false;
+  };
+
+  const toggleDoubleZoom = (e: React.MouseEvent) => {
+    if (currentIsVideo) return;
+    e.stopPropagation();
+    setZoom(prev => {
+      if (prev > 1) {
+        setPan({ x: 0, y: 0 });
+        return 1;
+      }
+      return 2;
+    });
+  };
+
+  const handleDownload = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const rawUrl = cleanVideoUrl(currentItem.url);
+    const fileName = rawUrl.split('/').pop()?.split('?')[0] || `naya-artwork-${currentIndex + 1}`;
+    try {
+      const fetchUrl = rawUrl.startsWith('http')
+        ? `/api/proxy?url=${encodeURIComponent(rawUrl)}`
+        : rawUrl;
+      const res = await fetch(fetchUrl);
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      window.open(rawUrl, '_blank', 'noopener,noreferrer');
+    }
   };
 
   useEffect(() => {
@@ -271,177 +410,355 @@ function Lightbox({
     };
   }, [onClose, onNext, onPrev]);
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div 
-      className="fixed inset-0 z-[200] bg-black/95 backdrop-blur-md flex items-center justify-center animate-fadeIn touch-none select-none"
+      className="fixed inset-0 z-[99999] bg-black/95 flex items-center justify-center animate-fadeIn touch-none select-none"
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onWheel={handleWheel}
       onClick={onClose}
     >
       <button 
-        className="absolute top-6 right-6 md:top-10 md:right-10 text-white/40 hover:text-white z-[210] p-2 transition-colors"
-        onClick={onClose}
+        className="fixed top-5 right-5 md:top-8 md:right-8 text-white bg-black/70 hover:bg-black/90 border border-white/20 backdrop-blur-md rounded-full z-[220] p-2.5 transition-all shadow-2xl"
+        onClick={(e) => { e.stopPropagation(); onClose(); }}
+        aria-label="Close"
       >
-        <X size={32} />
+        <X size={28} />
       </button>
 
-      {/* Navigation Buttons */}
+      {/* Navigation Buttons — vertically centered on edges so they never collide with video player controls */}
       <button 
-        className="absolute left-6 md:left-12 bottom-10 md:bottom-22 p-3 md:p-4 bg-white/5 hover:bg-white/10 rounded-full text-white transition-all z-[210] backdrop-blur-sm"
+        className="fixed left-4 md:left-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 flex items-center justify-center bg-black/65 hover:bg-[#48ABBF] hover:text-[#051C30] border border-white/15 rounded-full text-white transition-all z-[210] backdrop-blur-md shadow-xl"
         onClick={(e) => { e.stopPropagation(); onPrev(); }}
+        aria-label="Previous"
       >
-        <ChevronLeft size={24} className="md:w-8 md:h-8" />
+        <ChevronLeft size={26} className="md:w-7 md:h-7 -translate-x-0.5" />
       </button>
       <button 
-        className="absolute right-6 md:right-12 bottom-10 md:bottom-22 p-3 md:p-4 bg-white/5 hover:bg-white/10 rounded-full text-white transition-all z-[210] backdrop-blur-sm"
+        className="fixed right-4 md:right-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 flex items-center justify-center bg-black/65 hover:bg-[#48ABBF] hover:text-[#051C30] border border-white/15 rounded-full text-white transition-all z-[210] backdrop-blur-md shadow-xl"
         onClick={(e) => { e.stopPropagation(); onNext(); }}
+        aria-label="Next"
       >
-        <ChevronRight size={24} className="md:w-8 md:h-8" />
+        <ChevronRight size={26} className="md:w-7 md:h-7 translate-x-0.5" />
       </button>
 
       <div 
         className="relative w-full h-full flex items-center justify-center p-2 md:p-6" 
         onClick={(e) => e.stopPropagation()}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
+        onDoubleClick={toggleDoubleZoom}
       >
-        {/* Main Video / Image container */}
-        <div className="w-full h-full flex items-center justify-center max-w-7xl max-h-[90vh]">
+        {/* Main Video / Image container — fills viewport cleanly */}
+        <div
+          className={`w-[92vw] h-[86vh] flex items-center justify-center ${currentIsVideo ? '' : 'transition-transform duration-150 ease-out'}`}
+          style={
+            !currentIsVideo
+              ? {
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  cursor: zoom > 1 ? 'grab' : 'zoom-in',
+                }
+              : undefined
+          }
+        >
           <AssetWithFade 
-            src={images[currentIndex].url} 
-            alt={`Gallery image ${currentIndex + 1}`} 
+            src={currentItem.url} 
+            alt={currentItem.description || `Artwork ${currentIndex + 1}`} 
             className="lightbox-image w-full h-full object-contain pointer-events-auto"
             isPlaying={true}
             loop={true}
-            poster={images[currentIndex].thumbnailUrl}
+            poster={currentItem.thumbnailUrl}
           />
         </div>
 
-        {/* Floating Info & Navigation Overlay - position higher so it never covers the video player controls */}
-        <div className="absolute top-6 left-6 right-16 md:right-24 flex items-center gap-4 pointer-events-none z-[150]">
+        {/* Floating Info, Zoom Controls & Page Indicator */}
+        <div className="fixed top-5 left-5 right-20 md:top-8 md:left-8 md:right-24 flex items-center gap-3 pointer-events-none z-[150]">
           {/* Description & Date Badge */}
-          {(images[currentIndex].description || images[currentIndex].date) && (
-            <div className="bg-black/75 backdrop-blur-xl px-6 py-2.5 rounded-full border border-white/10 max-w-[80vw] text-left animate-fadeIn pointer-events-auto flex items-center gap-3 shadow-2xl">
-              {images[currentIndex].date && (
+          {(currentItem.description || currentItem.date) && (
+            <div className="bg-black/75 backdrop-blur-xl px-5 py-2 rounded-full border border-white/15 max-w-[60vw] text-left animate-fadeIn pointer-events-auto flex items-center gap-3 shadow-2xl">
+              {currentItem.date && (
                 <span className="text-[#48ABBF] text-[12px] font-black uppercase tracking-[0.2em] whitespace-nowrap">
-                  {images[currentIndex].date}
+                  {currentItem.date}
                 </span>
               )}
-              {images[currentIndex].description && (
+              {currentItem.description && (
                 <p className="text-white text-sm md:text-base leading-snug font-bold truncate">
-                  {images[currentIndex].description}
+                  {currentItem.description}
                 </p>
               )}
             </div>
           )}
 
+          {/* Zoom Controls (Images only) */}
+          {!currentIsVideo && (
+            <div className="ml-auto flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-white/15 pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => setZoom(z => { const n = Math.max(1, Number((z - 0.5).toFixed(2))); if (n === 1) setPan({ x: 0, y: 0 }); return n; })}
+                className="p-1 text-white/80 hover:text-white transition-colors"
+                aria-label="Zoom out"
+              >
+                <ZoomOut size={16} />
+              </button>
+              <span className="text-white/80 text-[11px] font-bold min-w-[38px] text-center">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoom(z => Math.min(3.5, Number((z + 0.5).toFixed(2))))}
+                className="p-1 text-white/80 hover:text-white transition-colors"
+                aria-label="Zoom in"
+              >
+                <ZoomIn size={16} />
+              </button>
+              {zoom > 1 && (
+                <button
+                  type="button"
+                  onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+                  className="p-1 text-[#48ABBF] hover:text-white transition-colors"
+                  aria-label="Reset zoom"
+                >
+                  <RotateCcw size={15} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Admin-Only Download Button */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleDownload}
+              className={`bg-black/70 hover:bg-[#48ABBF] hover:text-[#051C30] backdrop-blur-md p-2 rounded-full border border-white/15 text-white transition-all pointer-events-auto shrink-0 ${currentIsVideo ? 'ml-auto' : ''}`}
+              title="Download (Admin Only)"
+              aria-label="Download"
+            >
+              <Download size={16} />
+            </button>
+          )}
+
           {/* Page Indicator */}
-          <div className="bg-black/60 backdrop-blur-md px-4 py-2 rounded-full border border-white/10 text-white/60 text-[11px] font-black tracking-[0.3em] uppercase pointer-events-auto shrink-0 ml-auto">
+          <div className={`bg-black/70 backdrop-blur-md px-4 py-2 rounded-full border border-white/15 text-white/80 text-[11px] font-black tracking-[0.25em] uppercase pointer-events-auto shrink-0 ${currentIsVideo && !isAdmin ? 'ml-auto' : ''}`}>
             {currentIndex + 1} / {images.length}
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
 // ─── GroupDetailView ───────────────────────────────────────────────────────────
+const GALLERY_PAGE_SIZE = 12;
+
 function GroupDetailView({
   group,
   onImageClick,
   onConverted,
-  isLightboxOpen,
-  lightboxIndex,
 }: {
   group: ArtGroup;
   onImageClick: (index: number) => void;
   onConverted: (oldUrl: string, newUrl: string) => void;
-  isLightboxOpen: boolean;
-  lightboxIndex: number | null;
 }) {
-  const [playingIndex, setPlayingIndex] = useState<number | null>(null);
+  const [ratios, setRatios] = useState<Record<number, number>>({});
+  const [visibleCount, setVisibleCount] = useState(GALLERY_PAGE_SIZE);
+  const [viewportMode, setViewportMode] = useState<'lg' | 'md' | 'sm'>('lg');
+  const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  // Sync with lightbox
   useEffect(() => {
-    if (lightboxIndex !== null) {
-      setPlayingIndex(lightboxIndex);
-    }
-  }, [lightboxIndex]);
+    const updateMode = () => {
+      const w = window.innerWidth;
+      if (w >= 1024) setViewportMode('lg');
+      else if (w >= 768) setViewportMode('md');
+      else setViewportMode('sm');
+    };
+    updateMode();
+    window.addEventListener('resize', updateMode);
+    return () => window.removeEventListener('resize', updateMode);
+  }, []);
 
-  // Initialize: start first video
   useEffect(() => {
-    const firstVideoIdx = group.images.findIndex(img => isVideo(img.url));
-    if (firstVideoIdx !== -1) setPlayingIndex(firstVideoIdx);
-  }, [group.id, group.images]);
+    setVisibleCount(GALLERY_PAGE_SIZE);
+    setRatios({});
+  }, [group.id]);
 
-  const handleEnded = (index: number) => {
-    // Find next video
-    const nextVideoIdx = group.images.findIndex((img, i) => i > index && isVideo(img.url));
-    if (nextVideoIdx !== -1) {
-      setPlayingIndex(nextVideoIdx);
-      // Optional: scroll to next video
-      const el = document.getElementById(`gallery-item-${nextVideoIdx}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else {
-      // Loop back to first or just stop
-      setPlayingIndex(null);
+  useEffect(() => {
+    if (visibleCount >= group.images.length) return;
+    const el = loadMoreRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => Math.min(group.images.length, prev + GALLERY_PAGE_SIZE));
+        }
+      },
+      { rootMargin: '400px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, group.images.length]);
+
+  const visibleImages = group.images.slice(0, visibleCount);
+  const hasMore = visibleCount < group.images.length;
+
+  const handleDimensions = useCallback((idx: number, ratio: number) => {
+    if (!Number.isFinite(ratio) || ratio <= 0) return;
+    setRatios(prev => {
+      if (prev[idx] && Math.abs(prev[idx] - ratio) < 0.01) return prev;
+      return { ...prev, [idx]: ratio };
+    });
+  }, []);
+
+  const buildRows = (targetRatio: number, maxPerRow: number) => {
+    const built: { items: { item: GalleryItem; index: number; ratio: number }[]; sumRatio: number }[] = [];
+    let currentRow: { item: GalleryItem; index: number; ratio: number }[] = [];
+    let currentSum = 0;
+
+    visibleImages.forEach((item, index) => {
+      const ratio = ratios[index] || 1.5;
+      if (currentRow.length > 0 && (currentRow.length >= maxPerRow || currentSum + ratio > targetRatio)) {
+        built.push({ items: currentRow, sumRatio: currentSum });
+        currentRow = [];
+        currentSum = 0;
+      }
+      currentRow.push({ item, index, ratio });
+      currentSum += ratio;
+    });
+    if (currentRow.length > 0) {
+      built.push({ items: currentRow, sumRatio: currentSum });
     }
+    return built;
   };
 
-  // Split images into two columns for an "Ordered Masonry" look
-  // Even indices in left column, Odd indices in right column
-  const leftCol = group.images.filter((_, i) => i % 2 === 0);
-  const rightCol = group.images.filter((_, i) => i % 2 !== 0);
+  const lgRows = viewportMode === 'lg' ? buildRows(3.7, 3) : [];
+  const mdRows = viewportMode === 'md' ? buildRows(3.7, 2) : [];
 
-  const renderItem = (item: GalleryItem, originalIndex: number) => (
-    <div
-      key={originalIndex}
-      id={`gallery-item-${originalIndex}`}
-      className="mb-6 md:mb-10 group/tile cursor-zoom-in relative scroll-mt-24"
-    >
-      <div className="bg-white/5 border border-white/10 rounded-[2.5rem] overflow-hidden p-1.5 hover:border-[#48ABBF]/40 transition-colors duration-500 shadow-2xl">
-        <AssetWithFade 
-          src={item.url} 
-          alt={`${group.title} ${originalIndex + 1}`} 
-          className="w-full h-auto object-cover rounded-[2rem] group-hover/tile:scale-[1.02] duration-700 transition-transform" 
-          onConverted={(newUrl) => onConverted(item.url, newUrl)}
-          isPlaying={!isLightboxOpen && playingIndex === originalIndex}
-          onEnded={() => handleEnded(originalIndex)}
-          loop={false}
-          poster={item.thumbnailUrl}
-        />
-        {(item.date || item.description) && (
-          <div className="px-8 py-7 flex flex-wrap items-baseline gap-x-5 gap-y-2">
-            {item.date && (
-              <span className="text-[#48ABBF] text-[15px] md:text-[16px] lg:text-[20px] font-black uppercase tracking-[0.3em] whitespace-nowrap">
-                {item.date}
-              </span>
-            )}
-            {item.description && (
-              <p className="text-white text-[20px] md:text-[24px] lg:text-[32px] leading-tight font-black tracking-tight">
-                {item.description}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-      <div 
-        className="absolute inset-0 z-10" 
-        onClick={() => onImageClick(originalIndex)} 
-      />
-    </div>
-  );
+  const renderJustifiedRows = (
+    rowList: { items: { item: GalleryItem; index: number; ratio: number }[]; sumRatio: number }[],
+    shortThreshold: number,
+    scaleDivisor: number
+  ) =>
+    rowList.map((row, rowIdx) => {
+      const isLastShortRow = rowIdx === rowList.length - 1 && row.sumRatio < shortThreshold;
+      const rowMaxWidth = isLastShortRow ? `${Math.min(100, (row.sumRatio / scaleDivisor) * 100)}%` : '100%';
+      return (
+        <div
+          key={rowIdx}
+          className="flex gap-3 md:gap-4 items-stretch"
+          style={{ maxWidth: rowMaxWidth }}
+        >
+          {row.items.map(({ item, index, ratio }) => (
+            <div
+              key={index}
+              id={`gallery-item-${index}`}
+              className={`group/tile ${isVideo(item.url) ? 'cursor-pointer' : 'cursor-zoom-in'} relative scroll-mt-24 flex flex-col min-w-0`}
+              style={{ flex: ratio }}
+              onClick={() => onImageClick(index)}
+            >
+              <div className="bg-white/5 border border-white/10 rounded-lg overflow-hidden hover:border-[#48ABBF]/50 transition-colors duration-300 shadow-xl flex flex-col h-full">
+                <div className="w-full overflow-hidden" style={{ aspectRatio: String(ratio) }}>
+                  <AssetWithFade 
+                    src={!isVideo(item.url) && item.thumbnailUrl ? item.thumbnailUrl : item.url} 
+                    alt={`${group.title} ${index + 1}`} 
+                    className="w-full h-full object-contain group-hover/tile:scale-[1.02] duration-500 transition-transform" 
+                    onConverted={(newUrl) => onConverted(item.url, newUrl)}
+                    poster={item.thumbnailUrl}
+                    onDimensions={(r) => handleDimensions(index, r)}
+                    eager={index < 6}
+                  />
+                </div>
+                {(item.date || item.description) && (
+                  <div className="px-4 py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 bg-[#072038]/85 mt-auto">
+                    {item.date && (
+                      <span className="text-[#48ABBF] text-[11px] font-black uppercase tracking-[0.2em] whitespace-nowrap">
+                        {item.date}
+                      </span>
+                    )}
+                    {item.description && (
+                      <p className="text-white/90 text-sm leading-snug font-semibold">
+                        {item.description}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    });
 
   return (
     <div className="w-full animate-fadeIn">
-      <div className="px-8 md:px-16 lg:px-24 py-8 flex flex-col md:flex-row gap-6 md:gap-10">
-        {/* Left Column */}
-        <div className="flex-1 flex flex-col">
-          {leftCol.map((item) => renderItem(item, group.images.indexOf(item)))}
+      {/* Wide Screens (Desktop >= 1024px): Justified Row Gallery (~3 per row, uncropped) */}
+      {viewportMode === 'lg' && (
+        <div className="hidden lg:flex lg:flex-col lg:gap-5 max-w-[1920px] mx-auto px-6 md:px-12 lg:px-16 py-12">
+          {renderJustifiedRows(lgRows, 2.2, 2.8)}
         </div>
-        {/* Right Column */}
-        <div className="flex-1 flex flex-col">
-          {rightCol.map((item) => renderItem(item, group.images.indexOf(item)))}
+      )}
+
+      {/* Medium / Half-Screen Windows (768px - 1023px): Justified Row Gallery (~2 per row, uncropped) */}
+      {viewportMode === 'md' && (
+        <div className="hidden md:flex md:flex-col md:gap-4 lg:hidden px-8 py-6">
+          {renderJustifiedRows(mdRows, 1.3, 1.8)}
         </div>
-      </div>
+      )}
+
+      {/* Mobile Screens (< 768px): Clean Vertical Layout (uncropped, exact order) */}
+      {viewportMode === 'sm' && (
+        <div className="flex flex-col gap-5 px-4 sm:px-6 py-6 md:hidden">
+          {visibleImages.map((item, originalIndex) => (
+            <div
+              key={originalIndex}
+              id={`gallery-item-mobile-${originalIndex}`}
+              className={`group/tile ${isVideo(item.url) ? 'cursor-pointer' : 'cursor-zoom-in'} relative scroll-mt-24`}
+              onClick={() => onImageClick(originalIndex)}
+            >
+              <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden p-1 hover:border-[#48ABBF]/40 transition-colors duration-300 shadow-xl">
+                <AssetWithFade 
+                  src={!isVideo(item.url) && item.thumbnailUrl ? item.thumbnailUrl : item.url} 
+                  alt={`${group.title} ${originalIndex + 1}`} 
+                  className="w-full h-auto object-contain rounded-lg" 
+                  onConverted={(newUrl) => onConverted(item.url, newUrl)}
+                  poster={item.thumbnailUrl}
+                  eager={originalIndex < 4}
+                />
+                {(item.date || item.description) && (
+                  <div className="px-4 py-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    {item.date && (
+                      <span className="text-[#48ABBF] text-[12px] font-black uppercase tracking-[0.2em] whitespace-nowrap">
+                        {item.date}
+                      </span>
+                    )}
+                    {item.description && (
+                      <p className="text-white text-[16px] sm:text-[18px] leading-snug font-bold">
+                        {item.description}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {hasMore && (
+        <div ref={loadMoreRef} className="flex justify-center py-8">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((prev) => Math.min(group.images.length, prev + GALLERY_PAGE_SIZE))}
+            className="px-6 py-3 rounded-full bg-white/5 hover:bg-[#48ABBF] hover:text-[#051C30] border border-white/15 text-white text-sm font-bold tracking-wide transition-all"
+          >
+            Load More ({group.images.length - visibleCount} remaining)
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -450,7 +767,30 @@ function GroupDetailView({
 export default function GalleryPage({ title, groups: initialGroups }: GalleryPageProps) {
   const [localGroups, setLocalGroups] = useState<ArtGroup[]>(initialGroups);
   const [selectedGroup, setSelectedGroup] = useState<ArtGroup | null>(null);
+  const [loadingGroupImages, setLoadingGroupImages] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const groupImagesCacheRef = useRef<Map<string, Promise<GalleryItem[]>>>(new Map());
+
+  const ensureGroupImages = useCallback(async (group: ArtGroup): Promise<GalleryItem[]> => {
+    if (group.images.length > 0 || (group.imageCount !== undefined && group.imageCount === 0)) {
+      return group.images;
+    }
+    let promise = groupImagesCacheRef.current.get(group.id);
+    if (!promise) {
+      promise = getPortfolioGroupImages(group.id).catch(() => []);
+      groupImagesCacheRef.current.set(group.id, promise);
+    }
+    const fetched = await promise;
+    setLocalGroups(prev => prev.map(g => (g.id === group.id ? { ...g, images: fetched } : g)));
+    setSelectedGroup(prev => (prev && prev.id === group.id ? { ...prev, images: fetched } : prev));
+    return fetched;
+  }, []);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    getCachedIsAdmin().then(setIsAdmin);
+  }, [lightboxIndex]);
   
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -471,9 +811,13 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
       });
       if (group) {
         setSelectedGroup(group);
+        if (group.images.length === 0 && (group.imageCount ?? 0) > 0) {
+          setLoadingGroupImages(true);
+          ensureGroupImages(group).finally(() => setLoadingGroupImages(false));
+        }
       }
     }
-  }, [searchParams, localGroups]);
+  }, [searchParams, localGroups, ensureGroupImages]);
 
   const handleImageConverted = useCallback((oldUrl: string, newUrl: string) => {
     setLocalGroups(prev => prev.map(g => {
@@ -518,10 +862,19 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
     }
   }, [lightboxIndex, selectedGroup]);
 
+  const handleOpenLightbox = useCallback((idx: number) => {
+    setLightboxIndex(idx);
+    window.history.pushState({ lightbox: true }, '', window.location.href);
+  }, []);
+
   const handleClose = useCallback(() => {
     const lastIndex = lightboxIndex;
     setLightboxIndex(null);
-    
+
+    if (window.history.state?.lightbox) {
+      window.history.back();
+    }
+
     // Give the browser a moment to restore scroll ability before jumping
     if (lastIndex !== null) {
       setTimeout(() => {
@@ -533,9 +886,29 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
     }
   }, [lightboxIndex]);
 
+  // Handle browser Back button cleanly: Lightbox -> Group List -> Home
+  useEffect(() => {
+    const onPopState = () => {
+      if (lightboxIndex !== null) {
+        setLightboxIndex(null);
+        return;
+      }
+      const url = new URL(window.location.href);
+      if (!url.searchParams.get('id')) {
+        setSelectedGroup(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [lightboxIndex]);
+
   function handleSelect(group: ArtGroup) {
     setSelectedGroup(group);
     window.scrollTo({ top: 0, behavior: 'instant' });
+    if (group.images.length === 0 && (group.imageCount ?? 0) > 0) {
+      setLoadingGroupImages(true);
+      ensureGroupImages(group).finally(() => setLoadingGroupImages(false));
+    }
     // Update URL with formatted Slug
     const slug = group.title
       .replace(/&/g, 'and')
@@ -583,7 +956,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
 
           {/* Title */}
           <h1
-            className="font-grover text-[#48ABBF] text-center text-[26px] sm:text-[30px] md:text-[44px] lg:text-[72px] leading-tight"
+            className="font-sans font-bold tracking-tight text-[#48ABBF] text-center text-[24px] sm:text-[28px] md:text-[38px] lg:text-[52px] leading-tight"
           >
             {headerTitle}
           </h1>
@@ -592,31 +965,38 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
 
       {/* ── Side circles ── */}
       <div className="absolute left-0 top-[280px] md:top-[320px] pointer-events-none select-none z-20">
-        <img src="/vectors/page_left_side.webp" alt="" className="w-[90px] md:w-[110px] lg:w-[130px] h-auto" />
+        <img src="/vectors/page_left_side.webp" alt="" loading="lazy" decoding="async" className="w-[90px] md:w-[110px] lg:w-[130px] h-auto" />
       </div>
       <div className="absolute right-0 top-[280px] md:top-[320px] pointer-events-none select-none z-20">
-        <img src="/vectors/page_right_side.webp" alt="" className="w-[90px] md:w-[110px] lg:w-[130px] h-auto" />
+        <img src="/vectors/page_right_side.webp" alt="" loading="lazy" decoding="async" className="w-[90px] md:w-[110px] lg:w-[130px] h-auto" />
       </div>
 
       {/* ── Content ── */}
       <div className="relative z-30">
         {selectedGroup ? (
-          <GroupDetailView 
-            group={selectedGroup} 
-            onImageClick={(idx) => setLightboxIndex(idx)} 
-            onConverted={handleImageConverted}
-            isLightboxOpen={lightboxIndex !== null}
-            lightboxIndex={lightboxIndex}
-          />
+          loadingGroupImages && selectedGroup.images.length === 0 ? (
+            <div className="max-w-[1920px] mx-auto px-6 md:px-12 lg:px-16 py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="aspect-[4/3] rounded-lg bg-white/5 border border-white/10" />
+              ))}
+            </div>
+          ) : (
+            <GroupDetailView 
+              group={selectedGroup} 
+              onImageClick={handleOpenLightbox} 
+              onConverted={handleImageConverted}
+            />
+          )
         ) : (
-          <div className="flex flex-col">
-            {localGroups.map((group, i) => (
+          <div className="w-full max-w-[1920px] mx-auto px-6 md:px-12 lg:px-16 py-12 md:py-16 grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-12 lg:gap-14">
+            {localGroups.map((group, idx) => (
               <GroupCard
                 key={group.id}
                 group={group}
-                index={i}
                 onSelect={() => handleSelect(group)}
+                onPrefetch={() => { void ensureGroupImages(group); }}
                 onConverted={handleImageConverted}
+                eager={idx < 4}
               />
             ))}
           </div>
@@ -627,6 +1007,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
         <Lightbox 
           images={selectedGroup.images} 
           currentIndex={lightboxIndex} 
+          isAdmin={isAdmin}
           onClose={handleClose}
           onNext={handleNext}
           onPrev={handlePrev}

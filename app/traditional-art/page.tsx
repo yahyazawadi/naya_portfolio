@@ -1,5 +1,5 @@
 import GalleryPage from '../../components/GalleryPage';
-import { getPortfolioGroups } from '../actions/portfolio';
+import { getPortfolioGroupSummaries } from '../actions/portfolio';
 
 import type { Metadata } from "next";
 
@@ -9,9 +9,10 @@ export const metadata: Metadata = {
 };
 
 export const runtime = 'edge';
+export const revalidate = 60;
 
 export default async function TraditionalArtPage() {
-  const groups = await getPortfolioGroups('traditional-art');
+  const groups = await getPortfolioGroupSummaries('traditional-art');
   
   return <GalleryPage title="Traditional Art & Crafts" groups={groups} />;
 }

@@ -1,5 +1,5 @@
 import GalleryPage from '../../components/GalleryPage';
-import { getPortfolioGroups } from '../actions/portfolio';
+import { getPortfolioGroupSummaries } from '../actions/portfolio';
 
 import type { Metadata } from "next";
 
@@ -9,9 +9,10 @@ export const metadata: Metadata = {
 };
 
 export const runtime = 'edge';
+export const revalidate = 60;
 
 export default async function GraphicDesignPage() {
-  const groups = await getPortfolioGroups('graphic-design');
+  const groups = await getPortfolioGroupSummaries('graphic-design');
   
   return <GalleryPage title="Graphic Design" groups={groups} />;
 }

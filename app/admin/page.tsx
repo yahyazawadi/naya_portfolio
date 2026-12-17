@@ -3,12 +3,15 @@
 export const runtime = 'edge';
 
 import { useState, useEffect, useMemo } from 'react';
-import { Upload, Image as ImageIcon, Loader2, CheckCircle2, AlertCircle, ChevronLeft, Edit, Trash2, Settings2, PlusCircle, X, RefreshCw, GripVertical, Calendar } from 'lucide-react';
+import { Upload, Image as ImageIcon, Loader2, CheckCircle2, AlertCircle, ChevronLeft, Edit, Trash2, Settings2, PlusCircle, X, RefreshCw, GripVertical, Calendar, FileText, Save, ArrowUp, ArrowDown } from 'lucide-react';
 import Link from 'next/link';
 import { uploadImage } from '../actions/upload';
 import { savePortfolioGroup, getAllPortfolioGroups, deletePortfolioGroup, updatePortfolioGroup } from '../actions/portfolio';
+import { getSiteContent, saveSiteContent } from '../actions/content';
+import { DEFAULT_SITE_CONTENT, type SiteContentData } from '../../lib/siteContentDefaults';
 import { logout } from '../actions/auth';
 import SmartImage from '@/components/SmartImage';
+import DarkDatePicker from '@/components/DarkDatePicker';
 import CustomVideoPlayer from '@/components/CustomVideoPlayer';
 
 const categories = [
@@ -40,9 +43,15 @@ const extractPosterUrl = (url: string) => {
 };
 
 export default function AdminDashboard() {
-  const [activeTab, setActiveTab] = useState<'upload' | 'manage'>('upload');
+  const [activeTab, setActiveTab] = useState<'upload' | 'manage' | 'content'>('upload');
+  const [manageFilter, setManageFilter] = useState<string>('all');
   const [existingItems, setExistingItems] = useState<any[]>([]);
   const [isLoadingItems, setIsLoadingItems] = useState(false);
+
+  // Site Content State
+  const [siteContent, setSiteContent] = useState<SiteContentData>(DEFAULT_SITE_CONTENT);
+  const [isLoadingContent, setIsLoadingContent] = useState(false);
+  const [isSavingContent, setIsSavingContent] = useState(false);
 
   // Form State
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -69,13 +78,74 @@ export default function AdminDashboard() {
   const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [progress, setProgress] = useState(0);
 
-  // Load items when switching to manage
+  // Prefetch both portfolio items and site content once on mount for instant tab switching
   useEffect(() => {
-    console.log("Admin: Active tab changed to:", activeTab);
-    if (activeTab === 'manage') {
-      fetchItems();
+    fetchItems();
+    fetchSiteContent();
+  }, []);
+
+  const fetchSiteContent = async () => {
+    setIsLoadingContent(true);
+    try {
+      const data = await getSiteContent();
+      setSiteContent(data);
+    } catch (e: any) {
+      setStatus({ type: 'error', message: "Failed to load site text: " + e.message });
+    } finally {
+      setIsLoadingContent(false);
     }
-  }, [activeTab]);
+  };
+
+  const handleMoveGroup = async (item: any, direction: 'up' | 'down') => {
+    const sameCat = existingItems.filter((g) => g.category === item.category);
+    const idx = sameCat.findIndex((g) => g.id === item.id);
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= sameCat.length) return;
+
+    const reordered = [...sameCat].map((g) => ({ ...g }));
+    [reordered[idx], reordered[targetIdx]] = [reordered[targetIdx], reordered[idx]];
+    const updatedWithOrder = reordered.map((g, order) => ({ ...g, displayOrder: order }));
+
+    // Optimistic instant UI swap
+    const previousItems = existingItems;
+    const orderMap = new Map(updatedWithOrder.map((g) => [g.id, g]));
+    setExistingItems((prev) => {
+      const next = prev.map((g) => orderMap.get(g.id) || g);
+      return next.sort((a, b) => {
+        if (a.category === b.category && a.category === item.category) {
+          return (a.displayOrder ?? 0) - (b.displayOrder ?? 0);
+        }
+        return 0;
+      });
+    });
+
+    try {
+      await Promise.all(
+        updatedWithOrder.map((g) =>
+          updatePortfolioGroup(g.id, { category: g.category, displayOrder: g.displayOrder })
+        )
+      );
+      setStatus({ type: 'success', message: `Updated section order in ${item.category}` });
+    } catch (e: any) {
+      setExistingItems(previousItems);
+      setStatus({ type: 'error', message: e.message || 'Failed to reorder section' });
+    }
+  };
+
+  const handleSaveContent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingContent(true);
+    setStatus(null);
+    try {
+      const res = await saveSiteContent(siteContent);
+      if (res.error) throw new Error(res.error);
+      setStatus({ type: 'success', message: 'Site text & bio updated successfully!' });
+    } catch (e: any) {
+      setStatus({ type: 'error', message: e.message || 'Failed to save site text' });
+    } finally {
+      setIsSavingContent(false);
+    }
+  };
 
   const fetchItems = async () => {
     console.log("Admin: Fetching items...");
@@ -305,12 +375,12 @@ export default function AdminDashboard() {
               const video = document.createElement('video');
               video.crossOrigin = 'anonymous';
               video.src = `/api/proxy?url=${encodeURIComponent(url)}`;
-              video.muted = true;
+              video.muted = false;
               video.playsInline = true;
               
-              // We need to put it in the DOM (hidden) for some browsers to capture stream
+              // Keep in viewport at near-zero opacity so Chrome does not throttle off-screen video fps
               const container = document.createElement('div');
-              container.style.cssText = 'position:fixed; top:-9999px; width:640px; height:360px; pointer-events:none;';
+              container.style.cssText = 'position:fixed; left:0; top:0; width:640px; height:360px; opacity:0.001; pointer-events:none; z-index:-1;';
               container.appendChild(video);
               document.body.appendChild(container);
 
@@ -320,18 +390,42 @@ export default function AdminDashboard() {
                   container.style.width = `${video.videoWidth}px`;
                   container.style.height = `${video.videoHeight}px`;
 
-                  const stream = (video as any).captureStream ? (video as any).captureStream() : (video as any).mozCaptureStream();
-                  
-                  // Request high quality (5Mbps target)
-                  const recorder = new MediaRecorder(stream, { 
-                    mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm',
-                    videoBitsPerSecond: 5000000 
+                  const rawStream = (video as any).captureStream ? (video as any).captureStream(30) : (video as any).mozCaptureStream(30);
+                  // Route audio silently via Web Audio API so audio tracks are preserved without speaker playback
+                  let finalStream = rawStream;
+                  let audioCtx: AudioContext | null = null;
+                  try {
+                    audioCtx = new AudioContext();
+                    const source = audioCtx.createMediaElementSource(video);
+                    const dest = audioCtx.createMediaStreamDestination();
+                    source.connect(dest);
+                    const combinedTracks = [
+                      ...rawStream.getVideoTracks(),
+                      ...dest.stream.getAudioTracks(),
+                    ];
+                    finalStream = new MediaStream(combinedTracks);
+                  } catch {
+                    // Fallback to rawStream if AudioContext fails
+                  }
+
+                  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+                    ? 'video/webm;codecs=vp9,opus'
+                    : MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+                    ? 'video/webm;codecs=vp9'
+                    : 'video/webm';
+
+                  // Balanced web compression (~1.5 Mbps video + 128 kbps audio)
+                  const recorder = new MediaRecorder(finalStream, { 
+                    mimeType,
+                    videoBitsPerSecond: 1500000,
+                    audioBitsPerSecond: 128000,
                   });
                   const chunks: Blob[] = [];
                   
                   recorder.ondataavailable = (e) => chunks.push(e.data);
                   recorder.onstop = () => {
                     const blob = new Blob(chunks, { type: 'video/webm' });
+                    if (audioCtx) audioCtx.close().catch(() => {});
                     document.body.removeChild(container);
                     resolve(blob);
                   };
@@ -661,26 +755,32 @@ export default function AdminDashboard() {
           <div className="flex p-1.5 bg-[#0F314D] rounded-2xl border border-white/10 shadow-2xl backdrop-blur-md">
             <button 
               onClick={() => {
-                console.log("Admin: Add New clicked");
                 handleAddNew();
               }}
-              className={`flex items-center gap-3 px-8 py-4 rounded-xl transition-all duration-300 font-bold text-sm uppercase tracking-widest touch-manipulation relative z-[9999] ${(activeTab === 'upload' && !editingId) ? 'bg-[#48ABBF] text-[#051C30] shadow-[0_0_20px_rgba(72,171,191,0.3)]' : 'text-white/40 hover:text-white hover:bg-white/5'}`}
+              className={`flex items-center gap-3 px-8 py-4 rounded-xl font-bold text-sm uppercase tracking-widest touch-manipulation relative z-[9999] ${(activeTab === 'upload' && !editingId) ? 'bg-[#48ABBF] text-[#051C30] shadow-[0_0_20px_rgba(72,171,191,0.3)]' : 'text-white/40 hover:text-white hover:bg-white/5'}`}
             >
               <PlusCircle size={20} />
               Add New
             </button>
             <button 
               onClick={() => {
-                console.log("Admin: Manage clicked");
                 setEditingId(null);
                 setActiveTab('manage');
-                fetchItems();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`flex items-center gap-3 px-8 py-4 rounded-xl transition-all duration-300 font-bold text-sm uppercase tracking-widest touch-manipulation relative z-[9999] ${activeTab === 'manage' ? 'bg-[#48ABBF] text-[#051C30] shadow-[0_0_20px_rgba(72,171,191,0.3)]' : 'text-white/40 hover:text-white hover:bg-white/5'}`}
+              className={`flex items-center gap-3 px-8 py-4 rounded-xl font-bold text-sm uppercase tracking-widest touch-manipulation relative z-[9999] ${activeTab === 'manage' ? 'bg-[#48ABBF] text-[#051C30] shadow-[0_0_20px_rgba(72,171,191,0.3)]' : 'text-white/40 hover:text-white hover:bg-white/5'}`}
             >
               {isLoadingItems ? <Loader2 className="animate-spin" size={20} /> : <Settings2 size={20} />}
               Manage
+            </button>
+            <button 
+              onClick={() => {
+                setEditingId(null);
+                setActiveTab('content');
+              }}
+              className={`flex items-center gap-3 px-8 py-4 rounded-xl font-bold text-sm uppercase tracking-widest touch-manipulation relative z-[9999] ${activeTab === 'content' ? 'bg-[#48ABBF] text-[#051C30] shadow-[0_0_20px_rgba(72,171,191,0.3)]' : 'text-white/40 hover:text-white hover:bg-white/5'}`}
+            >
+              {isLoadingContent ? <Loader2 className="animate-spin" size={20} /> : <FileText size={20} />}
+              Site Text &amp; Bio
             </button>
           </div>
         </div>
@@ -757,15 +857,8 @@ export default function AdminDashboard() {
                       placeholder="e.g. Summer 2024 or 20/05/2024"
                       className="w-full bg-[#051C30]/50 border border-white/10 rounded-xl px-5 py-4 pr-14 focus:outline-none focus:border-[#48ABBF] transition-all"
                     />
-                    <div className="absolute right-5 flex items-center">
-                      <div className="relative">
-                        <Calendar size={20} className="text-[#48ABBF] cursor-pointer hover:text-white transition-colors" />
-                        <input 
-                          type="date"
-                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                          onChange={(e) => setDate(e.target.value)}
-                        />
-                      </div>
+                    <div className="absolute right-3 flex items-center">
+                      <DarkDatePicker value={date} onChange={setDate} />
                     </div>
                   </div>
                 </div>
@@ -1008,26 +1101,11 @@ export default function AdminDashboard() {
                                   >
                                     <Trash2 size={18} />
                                   </button>
-                                  <div className="relative" draggable="false">
-                                    <button 
-                                      type="button"
-                                      draggable="false"
-                                      onDragStart={(e) => e.stopPropagation()}
-                                      onMouseDown={(e) => e.stopPropagation()}
-                                      className="p-5 text-[#48ABBF] hover:bg-[#48ABBF]/10 rounded-xl transition-all cursor-pointer"
-                                      title="Pick Date"
-                                    >
-                                      <Calendar size={20} />
-                                      <input 
-                                        type="date"
-                                        draggable="false"
-                                        onDragStart={(e) => e.stopPropagation()}
-                                        className="absolute inset-0 opacity-0 cursor-pointer"
-                                        onMouseDown={(e) => e.stopPropagation()}
-                                        onChange={(e) => updateImageDate(item.id, e.target.value)}
-                                      />
-                                    </button>
-                                  </div>
+                                  <DarkDatePicker
+                                    value={item.date}
+                                    onChange={(val) => updateImageDate(item.id, val)}
+                                    buttonClassName="p-4 text-[#48ABBF] hover:bg-[#48ABBF]/10 rounded-xl transition-all cursor-pointer"
+                                  />
                                 </div>
                               </div>
                             {item.file && (
@@ -1082,125 +1160,359 @@ export default function AdminDashboard() {
               )}
             </div>
           </form>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-fadeIn">
-              {isLoadingItems ? (
-                <div className="col-span-full py-20 flex flex-col items-center justify-center text-white/40">
-                  <Loader2 className="animate-spin mb-4" size={40} />
-                  <p>Retrieving database records...</p>
-                </div>
-              ) : existingItems.length === 0 ? (
-                <div className="col-span-full py-20 text-center text-white/40 bg-[#0F314D]/20 rounded-3xl border border-dashed border-white/5">
-                  <ImageIcon size={48} className="mx-auto mb-4 opacity-20" />
-                  <p>The portfolio is empty. Add your first masterpiece!</p>
-                </div>
-              ) : (
-                existingItems.map(item => (
-                  <div key={item.id} className="group bg-[#0F314D]/40 border border-white/5 rounded-2xl overflow-hidden backdrop-blur-sm flex flex-col hover:border-[#48ABBF]/30 transition-all duration-300">
-                    <div className="relative h-48">
-                      {isVideo(item.coverImage) ? (
-                        <CustomVideoPlayer 
-                          src={cleanVideoUrl(item.coverImage)} 
-                          poster={extractPosterUrl(item.coverImage)} 
-                          className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-500" 
-                          autoPlay 
-                          loop 
-                          muted 
-                          playsInline 
-                          controlsAlwaysHidden={true}
-                        />
-                      ) : (
-                        <SmartImage 
-                          src={item.coverImage} 
-                          className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-500" 
-                          alt="" 
-                          onConverted={(newUrl) => handleImageConverted(item.coverImage, newUrl)}
-                        />
-                      )}
-                      <div className="absolute top-4 right-4 flex gap-2 translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300">
-                        <button onClick={() => handleEdit(item)} className="p-2.5 bg-black/60 hover:bg-[#48ABBF] hover:text-black rounded-xl backdrop-blur-md transition-all shadow-xl">
-                          <Edit size={18} />
-                        </button>
-                        <button onClick={() => handleDelete(item)} className="p-2.5 bg-black/60 hover:bg-red-500 rounded-xl backdrop-blur-md transition-all shadow-xl">
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                      <div className="absolute bottom-4 left-4">
-                         <span className="bg-[#48ABBF] text-[#051C30] text-[10px] font-bold px-2 py-1 rounded-md uppercase tracking-wider shadow-lg">
-                           {categories.find(c => c.id === item.category)?.label || item.category}
-                         </span>
-                      </div>
-                    </div>
-                    <div className="p-6 flex-1 flex flex-col bg-gradient-to-b from-transparent to-[#0F314D]/20">
-                      <h3 className="font-bold text-xl mb-2 line-clamp-1 group-hover:text-[#48ABBF] transition-colors">{item.title}</h3>
-                      <p className="text-white/50 text-sm line-clamp-2 mb-4 flex-1 leading-relaxed">{item.description}</p>
-                      <div className="flex items-center justify-between pt-4 border-t border-white/5">
-                        <div className="flex flex-col gap-1">
-                          <div className="text-[10px] text-[#48ABBF] uppercase tracking-widest font-bold">
-                            {item.images?.length || 0} Assets
-                          </div>
-                          {item.date && (
-                            <div className="text-[10px] text-white/40 font-medium">
-                              {item.date}
-                            </div>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-white/20 font-mono">
-                          ID: {item.id}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
+        ) : activeTab === 'content' ? (
+          <form onSubmit={handleSaveContent} className="space-y-10 bg-[#0F314D]/40 p-8 md:p-12 rounded-3xl border border-white/5 backdrop-blur-xl shadow-2xl animate-fadeIn">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <h2 className="text-2xl font-bold text-[#48ABBF] flex items-center gap-3">
+                <FileText />
+                Edit Site Text, CV / Bio &amp; Home Sections
+              </h2>
+              <button
+                type="submit"
+                disabled={isSavingContent}
+                className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#48ABBF] text-[#051C30] font-bold text-sm uppercase tracking-wider hover:brightness-110 transition-all disabled:opacity-50"
+              >
+                {isSavingContent ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
+                Save All Changes
+              </button>
             </div>
 
-            {/* Storage Maintenance Section */}
-            {!isLoadingItems && (
-              <div className="mt-12 pt-12 border-t border-white/10">
-                <div className="bg-[#0F314D]/50 rounded-3xl p-8 border border-white/5 max-w-2xl">
-                  <div className="flex items-center gap-4 mb-6">
-                    <div className="p-3 bg-[#48ABBF]/10 rounded-2xl text-[#48ABBF]">
-                      <Settings2 size={24} />
+            {isLoadingContent ? (
+              <div className="py-16 flex flex-col items-center justify-center text-white/40">
+                <Loader2 className="animate-spin mb-4" size={36} />
+                <p>Loading site content...</p>
+              </div>
+            ) : (
+              <div className="space-y-10">
+                {/* Hero Intro */}
+                <div className="space-y-3 bg-white/5 p-6 rounded-2xl border border-white/10">
+                  <label className="text-xs font-bold uppercase tracking-widest text-[#48ABBF] block">
+                    Home Hero Intro (after &quot;Hi, I&apos;m Naya&quot;)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={siteContent.heroSubtitle}
+                    onChange={(e) => setSiteContent(prev => ({ ...prev, heroSubtitle: e.target.value }))}
+                    className="w-full bg-[#051C30]/80 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-[#48ABBF] focus:outline-none"
+                  />
+                </div>
+
+                {/* About Me / CV Section */}
+                <div className="space-y-5 bg-white/5 p-6 rounded-2xl border border-white/10">
+                  <h3 className="text-lg font-bold text-white">About Me / CV Section (Footer)</h3>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-widest text-[#48ABBF] block">
+                      Headline (after &quot;Hi, I&apos;m Naya&quot;)
+                    </label>
+                    <input
+                      type="text"
+                      value={siteContent.aboutHeadline}
+                      onChange={(e) => setSiteContent(prev => ({ ...prev, aboutHeadline: e.target.value }))}
+                      className="w-full bg-[#051C30]/80 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-[#48ABBF] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-widest text-[#48ABBF] block">
+                      Bio Paragraph 1
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={siteContent.aboutBio1}
+                      onChange={(e) => setSiteContent(prev => ({ ...prev, aboutBio1: e.target.value }))}
+                      className="w-full bg-[#051C30]/80 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-[#48ABBF] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-widest text-[#48ABBF] block">
+                      Bio Paragraph 2 (Experience / Current Work)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={siteContent.aboutBio2}
+                      onChange={(e) => setSiteContent(prev => ({ ...prev, aboutBio2: e.target.value }))}
+                      className="w-full bg-[#051C30]/80 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-[#48ABBF] focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold uppercase tracking-widest text-[#48ABBF] block">Email</label>
+                      <input
+                        type="email"
+                        value={siteContent.aboutEmail}
+                        onChange={(e) => setSiteContent(prev => ({ ...prev, aboutEmail: e.target.value }))}
+                        className="w-full bg-[#051C30]/80 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-[#48ABBF] focus:outline-none"
+                      />
                     </div>
-                    <div>
-                      <h3 className="text-xl font-bold">Storage Maintenance</h3>
-                      <p className="text-white/50 text-sm">Scan and remove unoptimized legacy assets (orphans) from R2.</p>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold uppercase tracking-widest text-[#48ABBF] block">Instagram Handle</label>
+                      <input
+                        type="text"
+                        value={siteContent.aboutInstagram}
+                        onChange={(e) => setSiteContent(prev => ({ ...prev, aboutInstagram: e.target.value }))}
+                        className="w-full bg-[#051C30]/80 border border-white/10 rounded-xl px-4 py-3 text-white focus:border-[#48ABBF] focus:outline-none"
+                      />
                     </div>
                   </div>
-                  
-                  <button
-                    onClick={async () => {
-                      if (!confirm('This will scan your R2 bucket for files not used in any board. Continue?')) return;
-                      setStatus({ type: 'success', message: '🔍 Scanning R2 bucket for orphaned files...' });
-                      try {
-                        const res = await fetch('/api/admin/cleanup');
-                        const data = await res.json() as { count: number, orphans: string[] };
-                        if (data.count > 0) {
-                          if (confirm(`Found ${data.count} orphaned files. Delete them all?`)) {
-                            const delRes = await fetch('/api/admin/cleanup', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ keys: data.orphans })
-                            });
-                            const delData = await delRes.json() as { deletedCount: number };
-                            setStatus({ type: 'success', message: `✨ Successfully deleted ${delData.deletedCount} legacy files!` });
-                          } else {
-                            setStatus(null);
-                          }
-                        } else {
-                          setStatus({ type: 'success', message: '✅ Your storage is clean! No orphaned files found.' });
-                        }
-                      } catch (e) {
-                        setStatus({ type: 'error', message: 'Cleanup failed. Check console for details.' });
-                      }
-                    }}
-                    className="px-6 py-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all text-xs font-bold tracking-widest uppercase"
-                  >
-                    Scan & Deep Clean Storage
-                  </button>
                 </div>
+
+                {/* Home Category Sections */}
+                <div className="space-y-5 bg-white/5 p-6 rounded-2xl border border-white/10">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg font-bold text-white">Home Page Category Cards</h3>
+                    <button
+                      type="button"
+                      onClick={() => setSiteContent(prev => ({
+                        ...prev,
+                        categories: [
+                          ...prev.categories,
+                          { src: '/images/DigitalArt&Illustration.webp', title: 'New Section', subtitle: 'Description', href: '/digital-art', type: 'wide' }
+                        ]
+                      }))}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase tracking-wider"
+                    >
+                      <PlusCircle size={15} /> Add Card
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {siteContent.categories.map((cat, idx) => (
+                      <div key={idx} className="bg-[#051C30]/60 border border-white/10 rounded-2xl p-5 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-widest text-[#48ABBF]">Card #{idx + 1}</span>
+                          <div className="flex items-center gap-1">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSiteContent(prev => {
+                                  const next = [...prev.categories];
+                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                  return { ...prev, categories: next };
+                                })}
+                                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/70"
+                              >
+                                <ArrowUp size={14} />
+                              </button>
+                            )}
+                            {idx < siteContent.categories.length - 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setSiteContent(prev => {
+                                  const next = [...prev.categories];
+                                  [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                  return { ...prev, categories: next };
+                                })}
+                                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/70"
+                              >
+                                <ArrowDown size={14} />
+                              </button>
+                            )}
+                            {siteContent.categories.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setSiteContent(prev => ({
+                                  ...prev,
+                                  categories: prev.categories.filter((_, i) => i !== idx)
+                                }))}
+                                className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/30 text-red-400"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Title"
+                          value={cat.title}
+                          onChange={(e) => setSiteContent(prev => ({
+                            ...prev,
+                            categories: prev.categories.map((c, i) => i === idx ? { ...c, title: e.target.value } : c)
+                          }))}
+                          className="w-full bg-[#051C30] border border-white/10 rounded-xl px-3 py-2 text-white text-sm font-bold"
+                        />
+                        <textarea
+                          rows={2}
+                          placeholder="Subtitle"
+                          value={cat.subtitle}
+                          onChange={(e) => setSiteContent(prev => ({
+                            ...prev,
+                            categories: prev.categories.map((c, i) => i === idx ? { ...c, subtitle: e.target.value } : c)
+                          }))}
+                          className="w-full bg-[#051C30] border border-white/10 rounded-xl px-3 py-2 text-white text-sm"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            placeholder="Link (e.g. /digital-art)"
+                            value={cat.href}
+                            onChange={(e) => setSiteContent(prev => ({
+                              ...prev,
+                              categories: prev.categories.map((c, i) => i === idx ? { ...c, href: e.target.value } : c)
+                            }))}
+                            className="bg-[#051C30] border border-white/10 rounded-xl px-3 py-2 text-white/80 text-xs"
+                          />
+                          <select
+                            value={cat.type}
+                            onChange={(e) => setSiteContent(prev => ({
+                              ...prev,
+                              categories: prev.categories.map((c, i) => i === idx ? { ...c, type: e.target.value as 'wide' | 'narrow' } : c)
+                            }))}
+                            className="bg-[#051C30] border border-white/10 rounded-xl px-3 py-2 text-white/80 text-xs"
+                          >
+                            <option value="wide">Wide Card</option>
+                            <option value="narrow">Narrow Card</option>
+                          </select>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Image URL (e.g. /images/...)"
+                          value={cat.src}
+                          onChange={(e) => setSiteContent(prev => ({
+                            ...prev,
+                            categories: prev.categories.map((c, i) => i === idx ? { ...c, src: e.target.value } : c)
+                          }))}
+                          className="w-full bg-[#051C30] border border-white/10 rounded-xl px-3 py-2 text-white/60 text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </form>
+        ) : (
+          <>
+            {isLoadingItems ? (
+              <div className="py-20 flex flex-col items-center justify-center text-white/40">
+                <Loader2 className="animate-spin mb-4" size={40} />
+                <p>Retrieving database records...</p>
+              </div>
+            ) : existingItems.length === 0 ? (
+              <div className="py-20 text-center text-white/40 bg-[#0F314D]/20 rounded-3xl border border-dashed border-white/5">
+                <ImageIcon size={48} className="mx-auto mb-4 opacity-20" />
+                <p>The portfolio is empty. Add your first masterpiece!</p>
+              </div>
+            ) : (
+              <div className="space-y-12 animate-fadeIn">
+                {/* Category Filter Pills */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setManageFilter('all')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${manageFilter === 'all' ? 'bg-[#48ABBF] text-[#051C30]' : 'bg-[#0F314D]/60 text-white/60 hover:text-white border border-white/10'}`}
+                  >
+                    All ({existingItems.length})
+                  </button>
+                  {categories.map((cat) => {
+                    const count = existingItems.filter((i) => i.category === cat.id).length;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setManageFilter(cat.id)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${manageFilter === cat.id ? 'bg-[#48ABBF] text-[#051C30]' : 'bg-[#0F314D]/60 text-white/60 hover:text-white border border-white/10'}`}
+                      >
+                        {cat.label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Separated Sections by Category */}
+                {categories
+                  .filter((cat) => manageFilter === 'all' || cat.id === manageFilter)
+                  .map((cat) => {
+                    const catItems = existingItems.filter((i) => i.category === cat.id);
+                    if (catItems.length === 0) return null;
+                    return (
+                      <section key={cat.id} className="space-y-5">
+                        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                          <h2 className="text-xl md:text-2xl font-bold text-[#48ABBF] tracking-tight">
+                            {cat.label}
+                          </h2>
+                          <span className="text-xs font-bold uppercase tracking-widest text-white/40">
+                            {catItems.length} {catItems.length === 1 ? 'Collection' : 'Collections'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                          {catItems.map((item) => (
+                            <div key={item.id} className="group bg-[#0F314D]/40 border border-white/5 rounded-2xl overflow-hidden backdrop-blur-sm flex flex-col hover:border-[#48ABBF]/30 transition-all duration-300">
+                              <div className="relative h-48 bg-black/30">
+                                {isVideo(item.coverImage) ? (
+                                  extractPosterUrl(item.coverImage) ? (
+                                    <img
+                                      src={extractPosterUrl(item.coverImage)}
+                                      className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-500"
+                                      alt=""
+                                    />
+                                  ) : (
+                                    <video
+                                      src={cleanVideoUrl(item.coverImage)}
+                                      preload="metadata"
+                                      muted
+                                      playsInline
+                                      className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-500 pointer-events-none"
+                                    />
+                                  )
+                                ) : (
+                                  <SmartImage 
+                                    src={item.coverImage} 
+                                    className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-500" 
+                                    alt="" 
+                                    onConverted={(newUrl) => handleImageConverted(item.coverImage, newUrl)}
+                                  />
+                                )}
+                                <div className="absolute top-4 right-4 flex gap-2 translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300">
+                                  <button onClick={() => handleEdit(item)} className="p-2.5 bg-black/60 hover:bg-[#48ABBF] hover:text-black rounded-xl backdrop-blur-md transition-all shadow-xl">
+                                    <Edit size={18} />
+                                  </button>
+                                  <button onClick={() => handleDelete(item)} className="p-2.5 bg-black/60 hover:bg-red-500 rounded-xl backdrop-blur-md transition-all shadow-xl">
+                                    <Trash2 size={18} />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="p-6 flex-1 flex flex-col bg-gradient-to-b from-transparent to-[#0F314D]/20">
+                                <h3 className="font-bold text-xl mb-2 line-clamp-1 group-hover:text-[#48ABBF] transition-colors">{item.title}</h3>
+                                <p className="text-white/50 text-sm line-clamp-2 mb-4 flex-1 leading-relaxed">{item.description}</p>
+                                <div className="flex items-center justify-between pt-4 border-t border-white/5">
+                                  <div className="flex flex-col gap-1">
+                                    <div className="text-[10px] text-[#48ABBF] uppercase tracking-widest font-bold">
+                                      {item.images?.length || 0} Assets
+                                    </div>
+                                    {item.date && (
+                                      <div className="text-[10px] text-white/40 font-medium">
+                                        {item.date}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMoveGroup(item, 'up')}
+                                      title="Move section earlier"
+                                      className="p-1.5 rounded-lg bg-white/5 hover:bg-[#48ABBF]/20 text-white/60 hover:text-[#48ABBF] transition-colors"
+                                    >
+                                      <ArrowUp size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMoveGroup(item, 'down')}
+                                      title="Move section later"
+                                      className="p-1.5 rounded-lg bg-white/5 hover:bg-[#48ABBF]/20 text-white/60 hover:text-[#48ABBF] transition-colors"
+                                    >
+                                      <ArrowDown size={14} />
+                                    </button>
+                                    <span className="text-[10px] text-white/20 font-mono">
+                                      #{item.displayOrder ?? 0} · ID: {item.id}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })}
               </div>
             )}
           </>

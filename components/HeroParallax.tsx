@@ -46,6 +46,7 @@ export default function HeroParallax() {
   const [winHeight, setWinHeight] = useState(1000);
 
   const scrollYRef = useRef(0);
+  const smoothScrollRef = useRef(0);
   const [currentStep, setCurrentStep] = useState(0);
   const stepRef = useRef(0);
   const isAnimatingRef = useRef(false);
@@ -98,33 +99,64 @@ export default function HeroParallax() {
     };
 
     const animate = () => {
-      setSmoothScroll((prev) => {
-        const diff = scrollYRef.current - prev;
-        // Slower for first step (cinematic reveal), snappier for the rest
-        const factor = prev < 350 ? 0.012 : 0.03;
-        return prev + diff * factor;
-      });
+      const prev = smoothScrollRef.current;
+      const diff = scrollYRef.current - prev;
+
+      if (Math.abs(diff) <= 0.1) {
+        if (prev !== scrollYRef.current) {
+          smoothScrollRef.current = scrollYRef.current;
+          setSmoothScroll(scrollYRef.current);
+        }
+        requestRef.current = undefined;
+        return;
+      }
+
+      // Slower for first step (cinematic reveal), snappier for the rest
+      const factor = prev < 350 ? 0.012 : 0.03;
+      const next = prev + diff * factor;
+      smoothScrollRef.current = next;
+      setSmoothScroll(next);
       requestRef.current = requestAnimationFrame(animate);
+    };
+
+    const startAnimation = () => {
+      if (requestRef.current === undefined) {
+        requestRef.current = requestAnimationFrame(animate);
+      }
+    };
+
+    const handleScrollSynced = () => {
+      handleScroll();
+      startAnimation();
+    };
+
+    const handleWheelSynced = (e: WheelEvent) => {
+      handleWheel(e);
+      startAnimation();
     };
 
     const handleSkipHero = () => {
       stepRef.current = STEPS.length - 1;
       setCurrentStep(STEPS.length - 1);
       scrollYRef.current = STEPS[STEPS.length - 1];
+      smoothScrollRef.current = 1500;
       setSmoothScroll(1500); // Push past 1400 immediately to unlock scroll
+      if (requestRef.current !== undefined) {
+        cancelAnimationFrame(requestRef.current);
+        requestRef.current = undefined;
+      }
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("wheel", handleWheel, { passive: false });
+    window.addEventListener("scroll", handleScrollSynced, { passive: true });
+    window.addEventListener("wheel", handleWheelSynced, { passive: false });
     window.addEventListener("skipHero", handleSkipHero);
-    requestRef.current = requestAnimationFrame(animate);
 
     return () => {
       window.removeEventListener("resize", handleResize);
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("scroll", handleScrollSynced);
+      window.removeEventListener("wheel", handleWheelSynced);
       window.removeEventListener("skipHero", handleSkipHero);
-      if (requestRef.current) cancelAnimationFrame(requestRef.current);
+      if (requestRef.current !== undefined) cancelAnimationFrame(requestRef.current);
     };
   }, []);
 
@@ -239,7 +271,6 @@ export default function HeroParallax() {
                 alt=""
                 width={800}
                 height={800}
-                priority
                 className="w-full h-auto"
               />
               <div className="absolute inset-0 translate-x-[-8%] translate-y-[8%] opacity-70">
@@ -248,7 +279,6 @@ export default function HeroParallax() {
                   alt=""
                   width={800}
                   height={800}
-                  priority
                   className="w-full h-auto"
                 />
               </div>

@@ -11,3 +11,9 @@ CREATE TABLE IF NOT EXISTS portfolio_groups (
 );
 
 CREATE INDEX IF NOT EXISTS idx_portfolio_category ON portfolio_groups(category);
+
+CREATE TABLE IF NOT EXISTS site_content (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);

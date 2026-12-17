@@ -23,7 +23,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#051C30] flex items-center justify-center px-4">
+    <div className="min-h-[134vh] bg-[#051C30] flex items-center justify-center px-4">
       {/* Decorative background elements */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-[10%] -left-[10%] w-[40%] h-[40%] bg-[#48ABBF]/10 rounded-full blur-[120px]" />

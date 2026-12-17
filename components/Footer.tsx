@@ -1,8 +1,37 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { getSiteContent } from '../app/actions/content';
+import { DEFAULT_SITE_CONTENT, type SiteContentData } from '../lib/siteContentDefaults';
+
 interface FooterProps {
   hideStrips?: boolean;
+  content?: Partial<SiteContentData>;
 }
 
-export default function Footer({ hideStrips = false }: FooterProps) {
+let cachedSiteContentPromise: Promise<SiteContentData> | null = null;
+function getCachedSiteContent(): Promise<SiteContentData> {
+  if (!cachedSiteContentPromise) {
+    cachedSiteContentPromise = getSiteContent().catch(() => DEFAULT_SITE_CONTENT);
+  }
+  return cachedSiteContentPromise;
+}
+
+export default function Footer({ hideStrips = false, content }: FooterProps) {
+  const [siteContent, setSiteContent] = useState<SiteContentData>({
+    ...DEFAULT_SITE_CONTENT,
+    ...content,
+  });
+
+  useEffect(() => {
+    if (content) {
+      setSiteContent(prev => ({ ...prev, ...content }));
+      return;
+    }
+    getCachedSiteContent().then(setSiteContent);
+  }, [content]);
+
+  const igHandle = siteContent.aboutInstagram.replace(/^@/, '');
   return (
     <div className="relative w-full mt-4 md:mt-8">
       {/* Decorative Strips for Footer Only */}
@@ -11,11 +40,15 @@ export default function Footer({ hideStrips = false }: FooterProps) {
           <img
             src="/vectors/main_left_circles.webp"
             alt=""
+            loading="lazy"
+            decoding="async"
             className="absolute left-0 bottom-0 w-[200px] md:w-[250px] lg:w-[300px] h-auto opacity-90 object-cover object-bottom"
           />
           <img
             src="/vectors/main_right_circles.webp"
             alt=""
+            loading="lazy"
+            decoding="async"
             className="absolute right-0 bottom-0 w-[200px] md:w-[250px] lg:w-[300px] h-auto opacity-90 object-cover object-bottom"
           />
         </div>
@@ -26,59 +59,52 @@ export default function Footer({ hideStrips = false }: FooterProps) {
           This allows the character artwork and circles to overflow 
           upwards into the main content as requested by the user. 
       */}
-      <section id="about-me" className="relative z-10 w-full bg-[#0F314D] pb-32">
+      <section id="about-me" className="relative z-10 w-full bg-[#0F314D] pb-20">
         {/* Dark Divider Bar */}
-        <div className="w-full h-12 md:h-16 bg-[#0B1D32] mb-16 md:mb-24" />
+        <div className="w-full h-8 md:h-10 bg-[#0B1D32] mb-10 md:mb-14" />
 
-        <div className="relative z-40 max-w-[1920px] mx-auto px-6 md:px-12 lg:px-12 flex flex-col-reverse md:flex-row justify-between items-center gap-12">
+        <div className="relative z-40 max-w-[1920px] mx-auto px-6 md:px-12 lg:px-16 flex flex-col-reverse md:flex-row justify-between items-center gap-10">
           {/* Left side */}
-          <div className="relative z-10 w-full md:w-[45%] lg:w-[65%]">
-            <h2 className="text-white text-[34px] md:text-[42px] lg:text-[64px] font-bold leading-[1.05] tracking-tight">
+          <div className="relative z-10 w-full md:w-[48%] lg:w-[60%]">
+            <h2 className="text-white text-[28px] md:text-[34px] lg:text-[46px] font-bold leading-[1.1] tracking-tight">
               Hi, I&apos;m{" "}
               <span className="font-accent text-[1.0em] lg:text-[1.1em] text-[#3FE2FF] leading-none inline-block">
                 Naya
               </span>
-              ! I&apos;m a digital &amp; traditional <br className="md:hidden" /> artist,
-              <br className="hidden md:block" />
-              illustrator, graphic designer & <br className="md:hidden" /> animator
-              <br />
-              based in Damascus-Syria.
+              {siteContent.aboutHeadline}
             </h2>
 
-            <div className="mt-12 space-y-8 max-w-[580px] lg:max-w-[800px]">
-              <p className="text-white/80 text-[18px] md:text-[20px] lg:text-[22px] leading-relaxed font-normal">
-                I have a degree in Graphic Design. I create work with love and purpose.
-                I have a huge passion for creating new ideas and turning them into unique
-                artworks. What I love most is drawing, especially when it comes to anime,
-                comics, and character design. Most of my drawings are personal projects
-                and challenges to develop my skills.
+            <div className="mt-6 space-y-4 max-w-[580px] lg:max-w-[740px]">
+              <p className="text-white/80 text-[16px] md:text-[17px] lg:text-[19px] leading-relaxed font-normal whitespace-pre-line">
+                {siteContent.aboutBio1}
               </p>
-              <p className="text-white/80 text-[18px] md:text-[20px] lg:text-[22px] leading-relaxed font-normal">
-                I have previously worked as a storyboard artist at Spacetoon. Before that
-                I graduated from The Faculty of Fine Arts of Damascus University.
-              </p>
+              {siteContent.aboutBio2 && (
+                <p className="text-white/80 text-[16px] md:text-[17px] lg:text-[19px] leading-relaxed font-normal whitespace-pre-line">
+                  {siteContent.aboutBio2}
+                </p>
+              )}
             </div>
 
-            <div className="mt-14 space-y-5 lg:space-y-8">
+            <div className="mt-8 space-y-3 lg:space-y-4">
               <a
-                href="mailto:khourynaya5@gmail.com"
-                className="flex items-center gap-5 lg:gap-8 text-[#3FE2FF] text-[24px] md:text-[28px] lg:text-[32px] font-bold no-underline hover:brightness-110 transition-all group"
+                href={`mailto:${siteContent.aboutEmail}`}
+                className="flex items-center gap-4 lg:gap-5 text-[#3FE2FF] text-[18px] md:text-[20px] lg:text-[24px] font-bold no-underline hover:brightness-110 transition-all group"
               >
-                <div className="w-10 h-10 md:w-12 md:h-12 lg:w-16 lg:h-16 flex items-center justify-center bg-[#3FE2FF]/10 rounded-full group-hover:scale-110 transition-transform">
-                  <img src="/vectors/message_svg.svg" alt="Email" className="w-6 h-6 md:w-7 md:h-7 lg:w-10 lg:h-10" />
+                <div className="w-9 h-9 md:w-10 md:h-10 lg:w-12 lg:h-12 flex items-center justify-center bg-[#3FE2FF]/10 rounded-full group-hover:scale-110 transition-transform">
+                  <img src="/vectors/message_svg.svg" alt="Email" loading="lazy" decoding="async" className="w-5 h-5 lg:w-6 lg:h-6" />
                 </div>
-                khourynaya5@gmail.com
+                {siteContent.aboutEmail}
               </a>
               <a
-                href="https://instagram.com/nayakhouryart"
+                href={`https://instagram.com/${igHandle}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-5 lg:gap-8 text-[#3FE2FF] text-[24px] md:text-[28px] lg:text-[32px] font-bold no-underline hover:brightness-110 transition-all group"
+                className="flex items-center gap-4 lg:gap-5 text-[#3FE2FF] text-[18px] md:text-[20px] lg:text-[24px] font-bold no-underline hover:brightness-110 transition-all group"
               >
-                <div className="w-10 h-10 md:w-12 md:h-12 lg:w-16 lg:h-16 flex items-center justify-center bg-[#3FE2FF]/10 rounded-full group-hover:scale-110 transition-transform">
-                  <img src="/vectors/instagram_svg.svg" alt="Instagram" className="w-6 h-6 md:w-7 md:h-7 lg:w-10 lg:h-10" />
+                <div className="w-9 h-9 md:w-10 md:h-10 lg:w-12 lg:h-12 flex items-center justify-center bg-[#3FE2FF]/10 rounded-full group-hover:scale-110 transition-transform">
+                  <img src="/vectors/instagram_svg.svg" alt="Instagram" loading="lazy" decoding="async" className="w-5 h-5 lg:w-6 lg:h-6" />
                 </div>
-                @nayakhouryart
+                {siteContent.aboutInstagram}
               </a>
             </div>
           </div>
@@ -93,12 +119,14 @@ export default function Footer({ hideStrips = false }: FooterProps) {
             <img
               src="/vectors/bottompagecirclesandnaya.webp"
               alt="Naya with decorative circles"
+              loading="lazy"
+              decoding="async"
               className="w-full max-w-[1000px] h-auto pointer-events-none select-none drop-shadow-2xl scale-110 md:scale-125 origin-right"
             />
           </div>
         </div>
         {/* Developer Credit */}
-        <div className="absolute bottom-10 left-0 right-0 text-center z-50">
+        <div className="absolute bottom-6 left-0 right-0 text-center z-50">
           <a
             href="https://github.com/yahyazawadi/naya_portfolio"
             target="_blank"

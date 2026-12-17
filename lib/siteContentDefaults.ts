@@ -6,6 +6,12 @@ export interface HomeCategoryItem {
   type: 'wide' | 'narrow';
 }
 
+export interface SocialLinkItem {
+  label: string;
+  url: string;
+  icon?: 'behance' | 'instagram' | 'link';
+}
+
 export interface SiteContentData {
   heroSubtitle: string;
   aboutHeadline: string;
@@ -13,6 +19,7 @@ export interface SiteContentData {
   aboutBio2: string;
   aboutEmail: string;
   aboutInstagram: string;
+  socialLinks?: SocialLinkItem[];
   categories: HomeCategoryItem[];
 }
 
@@ -27,6 +34,13 @@ export const DEFAULT_SITE_CONTENT: SiteContentData = {
     'I have worked as a freelance Graphic Designer, Digital Artist and I currently work at Spacetoon as a Background Illustrator and Storyboard Artist.',
   aboutEmail: 'khourynaya5@gmail.com',
   aboutInstagram: '@nayakhouryart',
+  socialLinks: [
+    {
+      label: 'Behance',
+      url: 'https://www.behance.net/nayakhoury',
+      icon: 'behance',
+    },
+  ],
   categories: [
     {
       src: '/images/DigitalArt&Illustration.webp',

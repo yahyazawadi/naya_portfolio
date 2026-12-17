@@ -1325,6 +1325,77 @@ export default function AdminDashboard() {
                       />
                     </div>
                   </div>
+
+                  {/* Extra Social Links */}
+                  <div className="space-y-3 pt-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold uppercase tracking-widest text-[#48ABBF] block">
+                        Extra Links (Behance, Portfolio, etc.)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setSiteContent(prev => ({
+                          ...prev,
+                          socialLinks: [
+                            ...(prev.socialLinks || []),
+                            { label: '', url: '', icon: 'link' },
+                          ],
+                        }))}
+                        className="px-3 py-1 rounded-lg bg-[#48ABBF]/20 text-[#48ABBF] hover:bg-[#48ABBF] hover:text-[#051C30] text-xs font-bold transition-all"
+                      >
+                        + Add Link
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {(siteContent.socialLinks || []).map((link, idx) => (
+                        <div key={idx} className="grid grid-cols-1 md:grid-cols-[1fr_1.5fr_auto_auto] gap-2 items-center bg-[#051C30]/60 p-2.5 rounded-xl border border-white/10">
+                          <input
+                            type="text"
+                            placeholder="Label (e.g. Behance)"
+                            value={link.label}
+                            onChange={(e) => setSiteContent(prev => ({
+                              ...prev,
+                              socialLinks: (prev.socialLinks || []).map((l, i) => i === idx ? { ...l, label: e.target.value } : l),
+                            }))}
+                            className="bg-[#051C30] border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:border-[#48ABBF] focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="URL (https://...)"
+                            value={link.url}
+                            onChange={(e) => setSiteContent(prev => ({
+                              ...prev,
+                              socialLinks: (prev.socialLinks || []).map((l, i) => i === idx ? { ...l, url: e.target.value } : l),
+                            }))}
+                            className="bg-[#051C30] border border-white/10 rounded-lg px-3 py-2 text-white/80 text-xs focus:border-[#48ABBF] focus:outline-none"
+                          />
+                          <select
+                            value={link.icon || 'link'}
+                            onChange={(e) => setSiteContent(prev => ({
+                              ...prev,
+                              socialLinks: (prev.socialLinks || []).map((l, i) => i === idx ? { ...l, icon: e.target.value as 'behance' | 'instagram' | 'link' } : l),
+                            }))}
+                            className="bg-[#051C30] border border-white/10 rounded-lg px-2.5 py-2 text-white/80 text-xs focus:border-[#48ABBF] focus:outline-none"
+                          >
+                            <option value="behance">Behance Icon</option>
+                            <option value="instagram">Instagram Icon</option>
+                            <option value="link">Link Icon</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setSiteContent(prev => ({
+                              ...prev,
+                              socialLinks: (prev.socialLinks || []).filter((_, i) => i !== idx),
+                            }))}
+                            className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
+                            title="Remove link"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Home Category Sections */}

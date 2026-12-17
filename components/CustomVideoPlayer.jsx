@@ -577,6 +577,13 @@ export function CustomVideoPlayer({
     setShowCCMenu(false);
   }
 
+  const videoStyle = useMemo(() => ({
+    width: '100%',
+    height: '100%',
+    objectFit: objectFit || 'contain',
+    cursor: 'pointer',
+  }), [objectFit]);
+
   return (
     <div 
       ref={containerRef}
@@ -784,7 +791,7 @@ export function CustomVideoPlayer({
             loop={loop}
             muted={isMuted}
             playsInline={playsInline}
-            style={{ width: '100%', height: '100%', objectFit: objectFit || 'contain', cursor: 'pointer', transform: 'translateZ(0)' }}
+            style={videoStyle}
             onClick={handleOverlayClick}
             onPlay={() => setIsPlaying(true)}
             onPlaying={() => setIsBuffering(false)}
@@ -918,10 +925,9 @@ export function CustomVideoPlayer({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: 'rgba(5, 28, 48, 0.85)',
+                  background: 'rgba(5, 28, 48, 0.9)',
                   border: '1.5px solid rgba(72, 171, 191, 0.65)',
                   color: '#ffffff',
-                  backdropFilter: 'blur(8px)',
                   transition: 'background 0.2s ease, color 0.2s ease, transform 0.2s ease',
                   cursor: 'pointer',
                   touchAction: 'manipulation',

@@ -414,14 +414,14 @@ function Lightbox({
 
   return createPortal(
     <div 
-      className="fixed inset-0 z-[99999] bg-black/95 flex items-center justify-center animate-fadeIn touch-none select-none"
+      className={`fixed inset-0 z-[99999] bg-black/95 flex items-center justify-center touch-none select-none ${currentIsVideo ? '' : 'animate-fadeIn'}`}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onClick={onClose}
     >
       <button 
-        className="fixed top-5 right-5 md:top-8 md:right-8 text-white bg-black/70 hover:bg-black/90 border border-white/20 backdrop-blur-md rounded-full z-[220] p-2.5 transition-all shadow-2xl"
+        className={`fixed top-5 right-5 md:top-8 md:right-8 text-white bg-black/80 hover:bg-black/95 border border-white/20 rounded-full z-[220] p-2.5 transition-colors shadow-2xl ${currentIsVideo ? '' : 'backdrop-blur-md'}`}
         onClick={(e) => { e.stopPropagation(); onClose(); }}
         aria-label="Close"
       >
@@ -430,14 +430,14 @@ function Lightbox({
 
       {/* Navigation Buttons — vertically centered on edges so they never collide with video player controls */}
       <button 
-        className="fixed left-4 md:left-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 flex items-center justify-center bg-black/65 hover:bg-[#48ABBF] hover:text-[#051C30] border border-white/15 rounded-full text-white transition-all z-[210] backdrop-blur-md shadow-xl"
+        className={`fixed left-4 md:left-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 flex items-center justify-center bg-black/75 hover:bg-[#48ABBF] hover:text-[#051C30] border border-white/15 rounded-full text-white transition-colors z-[210] shadow-xl ${currentIsVideo ? '' : 'backdrop-blur-md'}`}
         onClick={(e) => { e.stopPropagation(); onPrev(); }}
         aria-label="Previous"
       >
         <ChevronLeft size={26} className="md:w-7 md:h-7 -translate-x-0.5" />
       </button>
       <button 
-        className="fixed right-4 md:right-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 flex items-center justify-center bg-black/65 hover:bg-[#48ABBF] hover:text-[#051C30] border border-white/15 rounded-full text-white transition-all z-[210] backdrop-blur-md shadow-xl"
+        className={`fixed right-4 md:right-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 flex items-center justify-center bg-black/75 hover:bg-[#48ABBF] hover:text-[#051C30] border border-white/15 rounded-full text-white transition-colors z-[210] shadow-xl ${currentIsVideo ? '' : 'backdrop-blur-md'}`}
         onClick={(e) => { e.stopPropagation(); onNext(); }}
         aria-label="Next"
       >
@@ -464,7 +464,7 @@ function Lightbox({
         <div className="fixed top-5 left-5 right-20 md:top-8 md:left-8 md:right-24 flex items-center gap-3 pointer-events-none z-[150]">
           {/* Description & Date Badge */}
           {(currentItem.description || currentItem.date) && (
-            <div className="bg-black/75 backdrop-blur-xl px-5 py-2 rounded-full border border-white/15 max-w-[60vw] text-left animate-fadeIn pointer-events-auto flex items-center gap-3 shadow-2xl">
+            <div className={`bg-black/80 px-5 py-2 rounded-full border border-white/15 max-w-[60vw] text-left pointer-events-auto flex items-center gap-3 shadow-2xl ${currentIsVideo ? '' : 'backdrop-blur-xl animate-fadeIn'}`}>
               {currentItem.date && (
                 <span className="text-[#48ABBF] text-[12px] font-black uppercase tracking-[0.2em] whitespace-nowrap">
                   {currentItem.date}

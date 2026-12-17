@@ -106,6 +106,37 @@ export default function Footer({ hideStrips = false, content }: FooterProps) {
                 </div>
                 {siteContent.aboutInstagram}
               </a>
+              {(siteContent.socialLinks || []).map((link, idx) => {
+                if (!link.url) return null;
+                const href = link.url.startsWith('http') ? link.url : `https://${link.url}`;
+                const iconSrc =
+                  link.icon === 'behance'
+                    ? '/vectors/behance_svg.svg'
+                    : link.icon === 'instagram'
+                    ? '/vectors/instagram_svg.svg'
+                    : null;
+                return (
+                  <a
+                    key={`${link.url}-${idx}`}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-4 lg:gap-5 text-[#3FE2FF] text-[18px] md:text-[20px] lg:text-[24px] font-bold no-underline hover:brightness-110 transition-all group"
+                  >
+                    <div className="w-9 h-9 md:w-10 md:h-10 lg:w-12 lg:h-12 flex items-center justify-center bg-[#3FE2FF]/10 rounded-full group-hover:scale-110 transition-transform">
+                      {iconSrc ? (
+                        <img src={iconSrc} alt={link.label} loading="lazy" decoding="async" className="w-5 h-5 lg:w-6 lg:h-6" />
+                      ) : (
+                        <svg viewBox="0 0 24 24" className="w-5 h-5 lg:w-6 lg:h-6 stroke-[#3FE2FF] fill-none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                        </svg>
+                      )}
+                    </div>
+                    {link.label || link.url.replace(/^https?:\/\/(www\.)?/, '')}
+                  </a>
+                );
+              })}
             </div>
           </div>
 

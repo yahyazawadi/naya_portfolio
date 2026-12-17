@@ -445,11 +445,11 @@ function Lightbox({
       </button>
 
       <div 
-        className="relative w-full h-full flex items-center justify-center p-2 md:p-6" 
+        className="relative w-full h-full flex items-center justify-center p-0" 
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Main Video / Image container — fills viewport cleanly */}
-        <div className="w-[94vw] h-[92vh] flex items-center justify-center">
+        {/* Main Video / Image container — fills 100% of viewport */}
+        <div className="w-screen h-screen flex items-center justify-center">
           <AssetWithFade 
             src={currentItem.url} 
             alt={currentItem.description || `Artwork ${currentIndex + 1}`} 

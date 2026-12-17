@@ -40,7 +40,9 @@ export function CustomVideoPlayer({
   const [resolving, setResolving] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const autoCompletedRef = useRef(false);
+  const hasAutoPlayedRef = useRef(false);
   const lastTimeUiUpdateRef = useRef(0);
+  const lastMouseMoveRef = useRef(0);
   const videoRef = useRef(null);
   const containerRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -100,6 +102,7 @@ export function CustomVideoPlayer({
     }
     telemetry.current = { maxPercentage: 0, furthestSecond: 0, actualPlayDuration: 0, lastPlayStart: null };
     autoCompletedRef.current = false;
+    hasAutoPlayedRef.current = false;
     setVideoError(false);
 
     // Resolve URL
@@ -588,6 +591,9 @@ export function CustomVideoPlayer({
     <div 
       ref={containerRef}
       onMouseMove={() => {
+        const now = performance.now();
+        if (now - lastMouseMoveRef.current < 200) return;
+        lastMouseMoveRef.current = now;
         if (!showControlsRef.current) {
           setControls(true);
         }
@@ -616,7 +622,7 @@ export function CustomVideoPlayer({
         minHeight: isFullscreen ? '100vh' : 'auto',
         flexShrink: 0,
         background: '#000000',
-        borderRadius: isFullscreen ? '0' : '12px',
+        borderRadius: 0,
         overflow: 'hidden',
         position: 'relative',
         border: 'none',
@@ -788,6 +794,7 @@ export function CustomVideoPlayer({
             src={resolvedUrl}
             poster={poster}
             preload="auto"
+            autoPlay={autoPlay}
             loop={loop}
             muted={isMuted}
             playsInline={playsInline}
@@ -796,9 +803,10 @@ export function CustomVideoPlayer({
             onPlay={() => setIsPlaying(true)}
             onPlaying={() => setIsBuffering(false)}
             onWaiting={() => setIsBuffering(true)}
-            onCanPlayThrough={() => {
+            onCanPlay={() => {
               setIsBuffering(false);
-              if (autoPlay && videoRef.current && videoRef.current.paused) {
+              if (autoPlay && !hasAutoPlayedRef.current && videoRef.current && videoRef.current.paused) {
+                hasAutoPlayedRef.current = true;
                 videoRef.current.play().catch(() => {
                   if (videoRef.current) {
                     videoRef.current.muted = true;

@@ -10,7 +10,7 @@ interface FooterProps {
 }
 
 let cachedSiteContentPromise: Promise<SiteContentData> | null = null;
-function getCachedSiteContent(): Promise<SiteContentData> {
+export function getCachedSiteContent(): Promise<SiteContentData> {
   if (!cachedSiteContentPromise) {
     cachedSiteContentPromise = getSiteContent().catch(() => DEFAULT_SITE_CONTENT);
   }

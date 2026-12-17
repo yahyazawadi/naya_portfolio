@@ -6,7 +6,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Upload, Image as ImageIcon, Loader2, CheckCircle2, AlertCircle, ChevronLeft, Edit, Trash2, Settings2, PlusCircle, X, RefreshCw, GripVertical, Calendar, FileText, Save, ArrowUp, ArrowDown } from 'lucide-react';
 import Link from 'next/link';
 import { uploadImage } from '../actions/upload';
-import { savePortfolioGroup, getAllPortfolioGroups, deletePortfolioGroup, updatePortfolioGroup } from '../actions/portfolio';
+import { savePortfolioGroup, getAllPortfolioGroups, deletePortfolioGroup, updatePortfolioGroup, moveImageBetweenGroups } from '../actions/portfolio';
 import { getSiteContent, saveSiteContent } from '../actions/content';
 import { DEFAULT_SITE_CONTENT, type SiteContentData } from '../../lib/siteContentDefaults';
 import { logout } from '../actions/auth';
@@ -129,6 +129,52 @@ export default function AdminDashboard() {
     } catch (e: any) {
       setExistingItems(previousItems);
       setStatus({ type: 'error', message: e.message || 'Failed to reorder section' });
+    }
+  };
+
+  const handleMoveSectionCategory = async (item: any, newCategory: string) => {
+    if (!newCategory || newCategory === item.category) return;
+    const prev = existingItems;
+    setExistingItems((items) => items.map((g) => (g.id === item.id ? { ...g, category: newCategory } : g)));
+    try {
+      const res = await updatePortfolioGroup(item.id, { category: newCategory });
+      if ((res as any)?.error) throw new Error((res as any).error);
+      setStatus({ type: 'success', message: `Moved "${item.title}" to ${newCategory}` });
+      await fetchItems();
+    } catch (e: any) {
+      setExistingItems(prev);
+      setStatus({ type: 'error', message: e.message || 'Failed to move section' });
+    }
+  };
+
+  const handleMoveImageToGroup = async (galleryItem: any, targetGroupId: number) => {
+    if (!editingId || !galleryItem.url || !targetGroupId || targetGroupId === editingId) return;
+    try {
+      const res = await moveImageBetweenGroups(editingId, targetGroupId, galleryItem.url);
+      if ((res as any)?.error) throw new Error((res as any).error);
+      setGallery((prev) => prev.filter((img) => img.id !== galleryItem.id));
+      const target = existingItems.find((g) => g.id === targetGroupId);
+      setStatus({ type: 'success', message: `Moved item to "${target?.title || targetGroupId}"` });
+      await fetchItems();
+    } catch (e: any) {
+      setStatus({ type: 'error', message: e.message || 'Failed to move image' });
+    }
+  };
+
+  const handleUploadCategoryCardImage = async (idx: number, file: File) => {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/upload', { method: 'POST', body: formData });
+      if (!res.ok) throw new Error('Upload failed');
+      const { url } = (await res.json()) as { url: string };
+      setSiteContent((prev) => ({
+        ...prev,
+        categories: prev.categories.map((c, i) => (i === idx ? { ...c, src: url } : c)),
+      }));
+      setStatus({ type: 'success', message: 'Uploaded category card image (click Save Home & About to publish)' });
+    } catch (e: any) {
+      setStatus({ type: 'error', message: e.message || 'Failed to upload category image' });
     }
   };
 
@@ -1108,6 +1154,32 @@ export default function AdminDashboard() {
                                   />
                                 </div>
                               </div>
+                            {editingId && item.url && existingItems.length > 1 && (
+                              <div className="mt-2 flex items-center gap-2">
+                                <span className="text-[11px] text-white/40 uppercase tracking-wider font-semibold">Move to:</span>
+                                <select
+                                  defaultValue=""
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => {
+                                    const targetId = Number(e.target.value);
+                                    if (targetId) {
+                                      handleMoveImageToGroup(item, targetId);
+                                      e.target.value = '';
+                                    }
+                                  }}
+                                  className="bg-[#051C30] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white/80 focus:outline-none focus:border-[#48ABBF]"
+                                >
+                                  <option value="">Select target section...</option>
+                                  {existingItems
+                                    .filter((g) => g.id !== editingId)
+                                    .map((g) => (
+                                      <option key={g.id} value={g.id}>
+                                        [{g.category}] {g.title}
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+                            )}
                             {item.file && (
                               <div className="text-[10px] text-white/30 truncate max-w-[300px]">
                                 File: {item.file.name}
@@ -1362,16 +1434,30 @@ export default function AdminDashboard() {
                             <option value="narrow">Narrow Card</option>
                           </select>
                         </div>
-                        <input
-                          type="text"
-                          placeholder="Image URL (e.g. /images/...)"
-                          value={cat.src}
-                          onChange={(e) => setSiteContent(prev => ({
-                            ...prev,
-                            categories: prev.categories.map((c, i) => i === idx ? { ...c, src: e.target.value } : c)
-                          }))}
-                          className="w-full bg-[#051C30] border border-white/10 rounded-xl px-3 py-2 text-white/60 text-xs"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Image URL (e.g. /images/...)"
+                            value={cat.src}
+                            onChange={(e) => setSiteContent(prev => ({
+                              ...prev,
+                              categories: prev.categories.map((c, i) => i === idx ? { ...c, src: e.target.value } : c)
+                            }))}
+                            className="flex-1 bg-[#051C30] border border-white/10 rounded-xl px-3 py-2 text-white/60 text-xs"
+                          />
+                          <label className="px-3 py-2 rounded-xl bg-white/10 hover:bg-[#48ABBF]/20 text-white/80 hover:text-[#48ABBF] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap">
+                            Upload
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) handleUploadCategoryCardImage(idx, file);
+                              }}
+                            />
+                          </label>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1485,6 +1571,18 @@ export default function AdminDashboard() {
                                     )}
                                   </div>
                                   <div className="flex items-center gap-2">
+                                    <select
+                                      value={item.category}
+                                      onChange={(e) => handleMoveSectionCategory(item, e.target.value)}
+                                      title="Move section to another category"
+                                      className="bg-[#051C30] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white/75 focus:outline-none focus:border-[#48ABBF]"
+                                    >
+                                      {categories.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.label}
+                                        </option>
+                                      ))}
+                                    </select>
                                     <button
                                       type="button"
                                       onClick={() => handleMoveGroup(item, 'up')}

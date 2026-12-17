@@ -1,5 +1,6 @@
 import GalleryPage from '../../components/GalleryPage';
 import { getPortfolioGroupSummaries } from '../actions/portfolio';
+import { getSiteContent } from '../actions/content';
 
 import type { Metadata } from "next";
 
@@ -12,7 +13,11 @@ export const runtime = 'edge';
 export const revalidate = 60;
 
 export default async function TraditionalArtPage() {
-  const groups = await getPortfolioGroupSummaries('traditional-art');
+  const [groups, siteContent] = await Promise.all([
+    getPortfolioGroupSummaries('traditional-art'),
+    getSiteContent(),
+  ]);
+  const pageTitle = siteContent.categories.find(c => c.href === '/traditional-art')?.title || "Traditional Art & Crafts";
   
-  return <GalleryPage title="Traditional Art & Crafts" groups={groups} />;
+  return <GalleryPage title={pageTitle} groups={groups} />;
 }

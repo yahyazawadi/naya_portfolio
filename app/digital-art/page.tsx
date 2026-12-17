@@ -1,5 +1,6 @@
 import GalleryPage from '../../components/GalleryPage';
 import { getPortfolioGroupSummaries } from '../actions/portfolio';
+import { getSiteContent } from '../actions/content';
 
 import type { Metadata } from "next";
 
@@ -12,7 +13,11 @@ export const runtime = 'edge';
 export const revalidate = 60;
 
 export default async function DigitalArtPage() {
-  const groups = await getPortfolioGroupSummaries('digital-art');
+  const [groups, siteContent] = await Promise.all([
+    getPortfolioGroupSummaries('digital-art'),
+    getSiteContent(),
+  ]);
+  const pageTitle = siteContent.categories.find(c => c.href === '/digital-art')?.title || "Digital Art & Illustrations";
   
-  return <GalleryPage title="Digital Art & Illustrations" groups={groups} />;
+  return <GalleryPage title={pageTitle} groups={groups} />;
 }

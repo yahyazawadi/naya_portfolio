@@ -234,19 +234,19 @@ function GroupCard({
       </div>
 
       {/* Standalone Text Below */}
-      <div className="mt-6 md:mt-7 px-1 flex flex-col gap-2">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="font-sans font-bold tracking-tight text-[#48ABBF] group-hover/card:text-[#3FE2FF] transition-colors text-[26px] md:text-[32px] lg:text-[36px] leading-snug">
+      <div className="mt-4 md:mt-5 px-1 flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-sans font-bold tracking-tight text-[#48ABBF] group-hover/card:text-[#3FE2FF] transition-colors text-[20px] md:text-[22px] lg:text-[24px] leading-snug">
             {cleanTitle}
           </h2>
           {group.date && (
-            <span className="text-white/40 text-xs md:text-sm font-bold tracking-widest uppercase whitespace-nowrap">
+            <span className="text-white/40 text-[11px] md:text-xs font-bold tracking-widest uppercase whitespace-nowrap">
               {group.date}
             </span>
           )}
         </div>
         {group.description && group.description.trim().length > 1 && (
-          <p className="text-white/80 text-[18px] md:text-[20px] lg:text-[22px] leading-relaxed line-clamp-2">
+          <p className="text-white/75 text-[14px] md:text-[15px] leading-relaxed line-clamp-2">
             {group.description}
           </p>
         )}
@@ -415,6 +415,7 @@ function Lightbox({
   return createPortal(
     <div 
       className="fixed inset-0 z-[99999] bg-black/95 flex items-center justify-center animate-fadeIn touch-none select-none"
+      style={{ zoom: 1.3333 }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -697,7 +698,7 @@ function GroupDetailView({
     <div className="w-full animate-fadeIn">
       {/* Wide Screens (Desktop >= 1024px): Justified Row Gallery (~3 per row, uncropped) */}
       {viewportMode === 'lg' && (
-        <div className="hidden lg:flex lg:flex-col lg:gap-5 max-w-[1920px] mx-auto px-6 md:px-12 lg:px-16 py-12">
+        <div className="hidden lg:flex lg:flex-col lg:gap-4 max-w-[2300px] mx-auto px-4 md:px-6 lg:px-8 py-8">
           {renderJustifiedRows(lgRows, 2.2, 2.8)}
         </div>
       )}
@@ -988,7 +989,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
             />
           )
         ) : (
-          <div className="w-full max-w-[1920px] mx-auto px-6 md:px-12 lg:px-16 py-12 md:py-16 grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-12 lg:gap-14">
+          <div className="w-full max-w-[1920px] mx-auto px-6 md:px-12 lg:px-16 py-10 md:py-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 lg:gap-9">
             {localGroups.map((group, idx) => (
               <GroupCard
                 key={group.id}

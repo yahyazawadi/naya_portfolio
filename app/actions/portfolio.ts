@@ -204,6 +204,62 @@ export async function getPortfolioGroupImages(groupId: string | number) {
   }
 }
 
+export async function moveImageBetweenGroups(
+  fromGroupId: number,
+  toGroupId: number,
+  imageUrl: string
+) {
+  try {
+    const context = getRequestContext();
+    const db = context?.env?.DB || (process.env as any).DB;
+    if (!db) throw new Error("D1 Database binding 'DB' not found");
+    if (fromGroupId === toGroupId) return { error: 'Source and target groups must differ' };
+
+    const fromRow = await db
+      .prepare('SELECT category, images FROM portfolio_groups WHERE id = ?')
+      .bind(fromGroupId)
+      .first() as { category: string; images: string } | null;
+    const toRow = await db
+      .prepare('SELECT category, images FROM portfolio_groups WHERE id = ?')
+      .bind(toGroupId)
+      .first() as { category: string; images: string } | null;
+
+    if (!fromRow || !toRow) return { error: 'Group not found' };
+
+    const parseImgs = (raw: string) => {
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr)
+        ? arr.map((img: any) => (typeof img === 'string' ? { url: img, description: '' } : img))
+        : [];
+    };
+
+    const fromImages = parseImgs(fromRow.images);
+    const toImages = parseImgs(toRow.images);
+
+    const idx = fromImages.findIndex((img: any) => img.url === imageUrl);
+    if (idx === -1) return { error: 'Image not found in source group' };
+
+    const [moved] = fromImages.splice(idx, 1);
+    toImages.push(moved);
+
+    await db
+      .prepare('UPDATE portfolio_groups SET images = ? WHERE id = ?')
+      .bind(JSON.stringify(fromImages), fromGroupId)
+      .run();
+    await db
+      .prepare('UPDATE portfolio_groups SET images = ? WHERE id = ?')
+      .bind(JSON.stringify(toImages), toGroupId)
+      .run();
+
+    revalidatePath(`/${fromRow.category}`);
+    revalidatePath(`/${toRow.category}`);
+    return { success: true };
+  } catch (err: any) {
+    console.error('[Portfolio Action] Move Image Error:', err);
+    return { error: err.message };
+  }
+}
+
 export async function getAllPortfolioGroups() {
   try {
     const context = getRequestContext();

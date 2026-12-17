@@ -1,5 +1,6 @@
 import GalleryPage from '../../components/GalleryPage';
 import { getPortfolioGroupSummaries } from '../actions/portfolio';
+import { getSiteContent } from '../actions/content';
 
 import type { Metadata } from "next";
 
@@ -13,7 +14,11 @@ export const metadata: Metadata = {
 export const revalidate = 60;
 
 export default async function AnimationPage() {
-  const groups = await getPortfolioGroupSummaries('animation');
+  const [groups, siteContent] = await Promise.all([
+    getPortfolioGroupSummaries('animation'),
+    getSiteContent(),
+  ]);
+  const pageTitle = siteContent.categories.find(c => c.href === '/animation')?.title || "Animations & Motion Graphics";
   
-  return <GalleryPage title="Animations & Motion Graphics" groups={groups} />;
+  return <GalleryPage title={pageTitle} groups={groups} />;
 }

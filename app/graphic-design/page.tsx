@@ -1,5 +1,6 @@
 import GalleryPage from '../../components/GalleryPage';
 import { getPortfolioGroupSummaries } from '../actions/portfolio';
+import { getSiteContent } from '../actions/content';
 
 import type { Metadata } from "next";
 
@@ -12,7 +13,11 @@ export const runtime = 'edge';
 export const revalidate = 60;
 
 export default async function GraphicDesignPage() {
-  const groups = await getPortfolioGroupSummaries('graphic-design');
+  const [groups, siteContent] = await Promise.all([
+    getPortfolioGroupSummaries('graphic-design'),
+    getSiteContent(),
+  ]);
+  const pageTitle = siteContent.categories.find(c => c.href === '/graphic-design')?.title || "Graphic Design";
   
-  return <GalleryPage title="Graphic Design" groups={groups} />;
+  return <GalleryPage title={pageTitle} groups={groups} />;
 }

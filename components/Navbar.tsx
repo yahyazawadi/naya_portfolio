@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
+import { getCachedSiteContent } from "./Footer";
 
-const navLinks = [
+const defaultNavLinks = [
   { label: "Digital Art & Illustrations", href: "/digital-art" },
   { label: "Traditional Art & Crafts", href: "/traditional-art" },
   { label: "Graphic Design", href: "/graphic-design" },
@@ -14,9 +15,24 @@ const navLinks = [
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [navLinks, setNavLinks] = useState(defaultNavLinks);
   const pathname = usePathname();
   const router = useRouter();
   const prefetchedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    getCachedSiteContent().then((content) => {
+      if (!content?.categories?.length) return;
+      const titleByHref = new Map(content.categories.map((c) => [c.href, c.title]));
+      setNavLinks(
+        defaultNavLinks.map((link) => ({
+          ...link,
+          label: titleByHref.get(link.href) || link.label,
+        }))
+      );
+    });
+  }, []);
+
   if (pathname?.startsWith('/admin')) return null;
   const isDark = pathname !== "/";
 

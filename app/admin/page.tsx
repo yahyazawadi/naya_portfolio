@@ -385,7 +385,7 @@ export default function AdminDashboard() {
 
     const needsOptimization = allItems.filter(item => {
       const url = item.url.toLowerCase();
-      if (isVideo(url)) return !url.endsWith('.webm');
+      if (isVideo(url)) return false; // Never re-encode videos with captureStream/MediaRecorder
       return !url.endsWith('.webp');
     });
 
@@ -583,7 +583,7 @@ export default function AdminDashboard() {
 
     return allUrls.filter(url => {
       const u = url.toLowerCase();
-      if (isVideo(u)) return !u.endsWith('.webm');
+      if (isVideo(u)) return false;
       return !u.endsWith('.webp');
     }).length;
   }, [existingCoverImage, gallery]);

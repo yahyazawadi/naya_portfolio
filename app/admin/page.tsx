@@ -395,7 +395,7 @@ export default function AdminDashboard() {
       return;
     }
 
-    if (!confirm(`Found ${needsOptimization.length} items to optimize. This will replace them with WebP/WebM versions and delete the originals. Continue?`)) return;
+    if (!confirm(`Found ${needsOptimization.length} images to optimize. This will replace them with WebP versions and delete the originals. Continue?`)) return;
     
     setIsBulkConverting(true);
     const results = { success: 0, failed: 0, skipped: 0, errors: [] as string[] };
@@ -403,7 +403,6 @@ export default function AdminDashboard() {
     try {
       for (const item of needsOptimization) {
         const url = item.url;
-        const isVid = isVideo(url);
         
         setStatus({ 
           type: 'success', 
@@ -411,126 +410,39 @@ export default function AdminDashboard() {
         });
         
         try {
-          let finalBlob: Blob;
-          let finalExt = 'webp';
+          const response = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`);
+          if (!response.ok) throw new Error(`Fetch failed (Proxy Error)`);
+          const blob = await response.blob();
 
-          if (isVid) {
-            setStatus({ type: 'success', message: `🎥 [${results.success + results.failed + 1}/${needsOptimization.length}] Recording ${item.id}... 0%` });
-            
-            finalBlob = await new Promise<Blob>((resolve, reject) => {
-              const video = document.createElement('video');
-              video.crossOrigin = 'anonymous';
-              video.src = `/api/proxy?url=${encodeURIComponent(url)}`;
-              video.muted = false;
-              video.playsInline = true;
-              
-              // Keep in viewport at near-zero opacity so Chrome does not throttle off-screen video fps
-              const container = document.createElement('div');
-              container.style.cssText = 'position:fixed; left:0; top:0; width:640px; height:360px; opacity:0.001; pointer-events:none; z-index:-1;';
-              container.appendChild(video);
-              document.body.appendChild(container);
-
-              video.onloadedmetadata = () => {
-                try {
-                  // Use native video dimensions for best quality
-                  container.style.width = `${video.videoWidth}px`;
-                  container.style.height = `${video.videoHeight}px`;
-
-                  const rawStream = (video as any).captureStream ? (video as any).captureStream(30) : (video as any).mozCaptureStream(30);
-                  // Route audio silently via Web Audio API so audio tracks are preserved without speaker playback
-                  let finalStream = rawStream;
-                  let audioCtx: AudioContext | null = null;
-                  try {
-                    audioCtx = new AudioContext();
-                    const source = audioCtx.createMediaElementSource(video);
-                    const dest = audioCtx.createMediaStreamDestination();
-                    source.connect(dest);
-                    const combinedTracks = [
-                      ...rawStream.getVideoTracks(),
-                      ...dest.stream.getAudioTracks(),
-                    ];
-                    finalStream = new MediaStream(combinedTracks);
-                  } catch {
-                    // Fallback to rawStream if AudioContext fails
-                  }
-
-                  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-                    ? 'video/webm;codecs=vp9,opus'
-                    : MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-                    ? 'video/webm;codecs=vp9'
-                    : 'video/webm';
-
-                  // Balanced web compression (~1.5 Mbps video + 128 kbps audio)
-                  const recorder = new MediaRecorder(finalStream, { 
-                    mimeType,
-                    videoBitsPerSecond: 1500000,
-                    audioBitsPerSecond: 128000,
-                  });
-                  const chunks: Blob[] = [];
-                  
-                  recorder.ondataavailable = (e) => chunks.push(e.data);
-                  recorder.onstop = () => {
-                    const blob = new Blob(chunks, { type: 'video/webm' });
-                    if (audioCtx) audioCtx.close().catch(() => {});
-                    document.body.removeChild(container);
-                    resolve(blob);
-                  };
-
-                  video.onended = () => recorder.stop();
-                  video.ontimeupdate = () => {
-                    const prog = Math.round((video.currentTime / video.duration) * 100);
-                    setStatus({ type: 'success', message: `🎥 [${results.success + results.failed + 1}/${needsOptimization.length}] Recording ${item.id}... ${prog}%` });
-                  };
-
-                  recorder.start();
-                  video.play();
-                } catch (e) {
-                  document.body.removeChild(container);
-                  reject(e);
-                }
-              };
-              video.onerror = () => {
-                document.body.removeChild(container);
-                reject(new Error('Failed to load video for recording'));
-              };
-            });
-            finalExt = 'webm';
-          } else {
-            // IMAGE PATH
-            const response = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`);
-            if (!response.ok) throw new Error(`Fetch failed (Proxy Error)`);
-            const blob = await response.blob();
-
-            finalBlob = await new Promise<Blob>((resolve, reject) => {
-              const img = new (window as any).Image();
-              img.crossOrigin = "anonymous";
-              const objectUrl = URL.createObjectURL(blob);
-              img.onload = () => {
-                const canvas = document.createElement('canvas');
-                canvas.width = img.width;
-                canvas.height = img.height;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) { reject(new Error('Canvas Context Error')); return; }
-                ctx.drawImage(img, 0, 0);
-                canvas.toBlob(b => {
-                  if (b) resolve(b);
-                  else reject(new Error('WebP Compression Failed'));
-                  URL.revokeObjectURL(objectUrl);
-                }, 'image/webp', 0.9);
-              };
-              img.onerror = () => {
+          const finalBlob = await new Promise<Blob>((resolve, reject) => {
+            const img = new (window as any).Image();
+            img.crossOrigin = "anonymous";
+            const objectUrl = URL.createObjectURL(blob);
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              canvas.width = img.width;
+              canvas.height = img.height;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) { reject(new Error('Canvas Context Error')); return; }
+              ctx.drawImage(img, 0, 0);
+              canvas.toBlob(b => {
+                if (b) resolve(b);
+                else reject(new Error('WebP Compression Failed'));
                 URL.revokeObjectURL(objectUrl);
-                reject(new Error('Image processing failed'));
-              };
-              img.src = objectUrl;
-            });
-          }
+              }, 'image/webp', 0.9);
+            };
+            img.onerror = () => {
+              URL.revokeObjectURL(objectUrl);
+              reject(new Error('Image processing failed'));
+            };
+            img.src = objectUrl;
+          });
 
           // 3. Upload
           const formData = new FormData();
           const fileName = url.split('/').pop()?.split('?')[0] || 'media';
           const baseName = fileName.substring(0, fileName.lastIndexOf('.')) || fileName;
-          formData.append('file', new File([finalBlob], `${baseName}.${finalExt}`, { type: isVid ? 'video/webm' : 'image/webp' }));
+          formData.append('file', new File([finalBlob], `${baseName}.webp`, { type: 'image/webp' }));
 
           const uploadFetch = await fetch('/api/upload', { method: 'POST', body: formData });
           if (!uploadFetch.ok) throw new Error('Cloud Upload Failed');

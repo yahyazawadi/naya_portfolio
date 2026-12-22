@@ -380,8 +380,9 @@ export function CustomVideoPlayer({
       clearTimeout(controlsTimerRef.current);
       controlsTimerRef.current = null;
     }
-    if (videoRef.current && !videoRef.current.paused) {
+    if (videoRef.current && !videoRef.current.paused && !isDraggingTimeline.current) {
       controlsTimerRef.current = setTimeout(() => {
+        if (isDraggingTimeline.current) return;
         setControls(false);
         setShowCCMenu(false);
         setShowSpeedSlider(false);
@@ -1068,8 +1069,8 @@ export function CustomVideoPlayer({
                 }}
                 style={{
                   width: '100%',
-                  padding: '10px 0',
-                  margin: '-10px 0',
+                  padding: '16px 0',
+                  margin: '-12px 0',
                   cursor: 'pointer',
                   position: 'relative',
                   direction: 'ltr',

@@ -276,8 +276,13 @@ function Lightbox({
   }, [currentIndex]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (currentIsVideo) {
+      setTouchStart(null);
+      return;
+    }
     const target = e.target as HTMLElement | null;
     if (
+      target?.closest?.('.cvp-player-container') ||
       target?.closest?.('.cvp-bottom-overlay') ||
       target?.closest?.('.cvp-popover-anchor') ||
       target?.closest?.('[data-no-lightbox-swipe]')
@@ -303,6 +308,10 @@ function Lightbox({
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+    if (currentIsVideo) {
+      setTouchStart(null);
+      return;
+    }
     if (isDraggingRef.current) {
       isDraggingRef.current = false;
       return;

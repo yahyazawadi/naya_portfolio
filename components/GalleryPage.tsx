@@ -125,12 +125,13 @@ function AssetWithFade({
               />
             ) : (
               <video
-                src={cleanVideoUrl(src)}
-                preload="none"
+                src={`${cleanVideoUrl(src)}#t=0.1`}
+                preload="metadata"
                 muted
                 playsInline
                 onLoadedData={() => setIsLoaded(true)}
                 onLoadedMetadata={(e) => {
+                  setIsLoaded(true);
                   if (onDimensions && e.currentTarget.videoWidth && e.currentTarget.videoHeight) {
                     onDimensions(e.currentTarget.videoWidth / e.currentTarget.videoHeight);
                   }

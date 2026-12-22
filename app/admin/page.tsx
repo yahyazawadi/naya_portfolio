@@ -208,16 +208,101 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleThumbnailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const generateVideoThumbnail = async (file: File): Promise<{ file: File; previewUrl: string } | null> => {
+    const videoUrl = URL.createObjectURL(file);
+    try {
+      const result = await new Promise<{ file: File; previewUrl: string } | null>((resolve) => {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        let settled = false;
+
+        const finish = (val: { file: File; previewUrl: string } | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        };
+
+        const timer = setTimeout(() => finish(null), 8000);
+
+        video.onerror = () => finish(null);
+
+        video.onloadedmetadata = () => {
+          const targetTime = Math.min(1, Math.max(0.1, (video.duration || 1) * 0.1));
+          try {
+            video.currentTime = Number.isFinite(targetTime) ? targetTime : 0.1;
+          } catch {
+            finish(null);
+          }
+        };
+
+        video.onseeked = () => {
+          try {
+            const width = video.videoWidth || 0;
+            const height = video.videoHeight || 0;
+            if (!width || !height) {
+              finish(null);
+              return;
+            }
+            const maxW = 1280;
+            const scale = width > maxW ? maxW / width : 1;
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(width * scale);
+            canvas.height = Math.round(height * scale);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              finish(null);
+              return;
+            }
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(
+              (blob) => {
+                if (!blob) {
+                  finish(null);
+                  return;
+                }
+                const baseName = file.name.replace(/\.[^.]+$/, '') || 'video';
+                const posterFile = new File([blob], `${baseName}-poster.webp`, { type: 'image/webp' });
+                const previewUrl = URL.createObjectURL(blob);
+                finish({ file: posterFile, previewUrl });
+              },
+              'image/webp',
+              0.85
+            );
+          } catch {
+            finish(null);
+          }
+        };
+
+        video.src = videoUrl;
+      });
+      return result;
+    } finally {
+      URL.revokeObjectURL(videoUrl);
+    }
+  };
+
+  const handleThumbnailChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      setThumbnail(e.target.files[0]);
+      const file = e.target.files[0];
+      setThumbnail(file);
+      if (file.type.startsWith('video/')) {
+        const auto = await generateVideoThumbnail(file);
+        if (auto) {
+          setCoverThumbnail(auto.file);
+          setCoverThumbnailUrl(auto.previewUrl);
+        }
+      }
     }
   };
 
 
 
   const updateImageThumbnail = (id: string, file: File) => {
-    setGallery(prev => prev.map(item => item.id === id ? { ...item, thumbnailFile: file } : item));
+    const previewUrl = URL.createObjectURL(file);
+    setGallery(prev => prev.map(item => item.id === id ? { ...item, thumbnailFile: file, thumbnailUrl: previewUrl } : item));
   };
 
   const handleEdit = (item: any) => {
@@ -388,6 +473,21 @@ export default function AdminDashboard() {
       }));
       setGallery(prev => [...newFiles, ...prev]);
       e.target.value = '';
+
+      // Auto-generate WebP thumbnails in the background for newly added videos
+      newFiles.forEach((entry) => {
+        if (!entry.file || !entry.file.type.startsWith('video/')) return;
+        generateVideoThumbnail(entry.file).then((auto) => {
+          if (!auto) return;
+          setGallery((prev) =>
+            prev.map((item) =>
+              item.id === entry.id && !item.thumbnailFile
+                ? { ...item, thumbnailFile: auto.file, thumbnailUrl: auto.previewUrl }
+                : item
+            )
+          );
+        });
+      });
     }
   };
 
@@ -899,30 +999,39 @@ export default function AdminDashboard() {
                   {/* Video Poster Uploader */}
                   {((thumbnail && thumbnail.type.startsWith('video/')) || (!thumbnail && isVideo(existingCoverImage))) && (
                     <div className="mt-4 p-4 bg-[#051C30]/40 border border-white/10 rounded-2xl space-y-3">
-                      <label className="text-xs font-semibold tracking-wider text-[#48ABBF] uppercase block">Video Poster (Optional Thumbnail)</label>
-                      {coverThumbnailUrl && !coverThumbnail && (
+                      <label className="text-xs font-semibold tracking-wider text-[#48ABBF] uppercase block">Video Poster (Auto-Generated / Replaceable)</label>
+                      {(coverThumbnailUrl || coverThumbnail) && (
                         <div className="flex items-center gap-3">
-                          <div className="relative w-16 h-16 rounded overflow-hidden border border-white/10">
-                            <img src={coverThumbnailUrl} className="w-full h-full object-cover" alt="" />
+                          <div className="relative w-16 h-16 rounded overflow-hidden border border-white/10 bg-black/30">
+                            <img src={coverThumbnailUrl || (coverThumbnail ? URL.createObjectURL(coverThumbnail) : '')} className="w-full h-full object-cover" alt="" />
                           </div>
-                          <label className="cursor-pointer text-[10px] text-[#48ABBF] hover:text-white transition-colors font-bold">
-                            Replace Poster
-                            <input type="file" className="hidden" accept="image/*" onChange={(e) => {
-                              if (e.target.files && e.target.files[0]) setCoverThumbnail(e.target.files[0]);
-                            }} />
-                          </label>
+                          <div className="flex flex-col gap-1">
+                            {coverThumbnail && (
+                              <span className="text-[10px] text-white/50 truncate max-w-[160px]">{coverThumbnail.name}</span>
+                            )}
+                            <label className="cursor-pointer text-[10px] text-[#48ABBF] hover:text-white transition-colors font-bold">
+                              Replace Poster
+                              <input type="file" className="hidden" accept="image/*" onChange={(e) => {
+                                if (e.target.files && e.target.files[0]) {
+                                  const f = e.target.files[0];
+                                  setCoverThumbnail(f);
+                                  setCoverThumbnailUrl(URL.createObjectURL(f));
+                                }
+                              }} />
+                            </label>
+                          </div>
                         </div>
                       )}
-                      {(!coverThumbnailUrl || coverThumbnail) && (
-                        <label className={`relative flex items-center justify-center h-12 border border-dashed rounded-xl cursor-pointer transition-all ${coverThumbnail ? 'border-[#48ABBF] bg-[#48ABBF]/5' : 'border-white/10 hover:border-white/20'}`}>
+                      {!coverThumbnailUrl && !coverThumbnail && (
+                        <label className={`relative flex items-center justify-center h-12 border border-dashed rounded-xl cursor-pointer transition-all border-white/10 hover:border-white/20`}>
                           <input type="file" className="hidden" accept="image/*" onChange={(e) => {
-                            if (e.target.files && e.target.files[0]) setCoverThumbnail(e.target.files[0]);
+                            if (e.target.files && e.target.files[0]) {
+                              const f = e.target.files[0];
+                              setCoverThumbnail(f);
+                              setCoverThumbnailUrl(URL.createObjectURL(f));
+                            }
                           }} />
-                          {coverThumbnail ? (
-                            <span className="text-xs text-[#48ABBF] px-2 truncate max-w-[200px]">{coverThumbnail.name}</span>
-                          ) : (
-                            <span className="text-xs text-white/40">Select Poster Image</span>
-                          )}
+                          <span className="text-xs text-white/40">Select Poster Image</span>
                         </label>
                       )}
                     </div>
@@ -1081,34 +1190,35 @@ export default function AdminDashboard() {
                                   
                                   {isVid && (
                                     <div className="mt-2 space-y-2" draggable="false" onDragStart={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
-                                      <span className="text-[10px] font-semibold text-[#48ABBF] uppercase tracking-wider block">Video Thumbnail</span>
-                                      {item.thumbnailUrl && !item.thumbnailFile && (
+                                      <span className="text-[10px] font-semibold text-[#48ABBF] uppercase tracking-wider block">Video Thumbnail (Auto-Generated / Replaceable)</span>
+                                      {(item.thumbnailUrl || item.thumbnailFile) && (
                                         <div className="flex items-center gap-3">
-                                          <div className="relative w-12 h-12 rounded overflow-hidden border border-white/10">
-                                            <img src={item.thumbnailUrl} className="w-full h-full object-cover" alt="" />
+                                          <div className="relative w-12 h-12 rounded overflow-hidden border border-white/10 bg-black/30">
+                                            <img src={item.thumbnailUrl || (item.thumbnailFile ? URL.createObjectURL(item.thumbnailFile) : '')} className="w-full h-full object-cover" alt="" />
                                           </div>
-                                          <label className="cursor-pointer text-[10px] text-[#48ABBF] hover:text-white transition-colors font-bold">
-                                            Replace
-                                            <input type="file" className="hidden" accept="image/*" onChange={(e) => {
-                                              if (e.target.files && e.target.files[0]) {
-                                                updateImageThumbnail(item.id, e.target.files[0]);
-                                              }
-                                            }} />
-                                          </label>
+                                          <div className="flex flex-col gap-0.5">
+                                            {item.thumbnailFile && (
+                                              <span className="text-[9px] text-white/50 truncate max-w-[140px]">{item.thumbnailFile.name}</span>
+                                            )}
+                                            <label className="cursor-pointer text-[10px] text-[#48ABBF] hover:text-white transition-colors font-bold">
+                                              Replace
+                                              <input type="file" className="hidden" accept="image/*" onChange={(e) => {
+                                                if (e.target.files && e.target.files[0]) {
+                                                  updateImageThumbnail(item.id, e.target.files[0]);
+                                                }
+                                              }} />
+                                            </label>
+                                          </div>
                                         </div>
                                       )}
-                                      {(!item.thumbnailUrl || item.thumbnailFile) && (
-                                        <label className={`relative flex items-center justify-center h-10 border border-dashed rounded-lg cursor-pointer transition-all ${item.thumbnailFile ? 'border-[#48ABBF] bg-[#48ABBF]/5' : 'border-white/10 hover:border-white/20'}`}>
+                                      {!item.thumbnailUrl && !item.thumbnailFile && (
+                                        <label className="relative flex items-center justify-center h-10 border border-dashed rounded-lg cursor-pointer transition-all border-white/10 hover:border-white/20">
                                           <input type="file" className="hidden" accept="image/*" onChange={(e) => {
                                             if (e.target.files && e.target.files[0]) {
                                               updateImageThumbnail(item.id, e.target.files[0]);
                                             }
                                           }} />
-                                          {item.thumbnailFile ? (
-                                            <span className="text-[10px] text-[#48ABBF] px-2 truncate max-w-[200px]">{item.thumbnailFile.name}</span>
-                                          ) : (
-                                            <span className="text-[10px] text-white/40">Select Thumbnail</span>
-                                          )}
+                                          <span className="text-[10px] text-white/40">Select Thumbnail</span>
                                         </label>
                                       )}
                                     </div>

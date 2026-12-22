@@ -617,7 +617,7 @@ function GroupDetailView({
             <div
               key={index}
               id={`gallery-item-${index}`}
-              className={`group/tile ${isVideo(item.url) ? 'cursor-pointer' : 'cursor-zoom-in'} relative scroll-mt-24 flex flex-col min-w-0`}
+              className="group/tile cursor-pointer relative scroll-mt-24 flex flex-col min-w-0"
               style={{ flex: ratio }}
               onClick={() => onImageClick(index)}
             >
@@ -677,7 +677,7 @@ function GroupDetailView({
             <div
               key={originalIndex}
               id={`gallery-item-mobile-${originalIndex}`}
-              className={`group/tile ${isVideo(item.url) ? 'cursor-pointer' : 'cursor-zoom-in'} relative scroll-mt-24`}
+              className="group/tile cursor-pointer relative scroll-mt-24"
               onClick={() => onImageClick(originalIndex)}
             >
               <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden p-1 hover:border-[#48ABBF]/40 transition-colors duration-300 shadow-xl">

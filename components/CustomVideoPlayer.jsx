@@ -94,14 +94,17 @@ export function CustomVideoPlayer({
     }
   }, [muted]);
 
+  const isUnmountingRef = useRef(false);
+
   useEffect(() => {
-    const videoEl = videoRef.current;
+    isUnmountingRef.current = false;
     return () => {
+      isUnmountingRef.current = true;
+      const videoEl = videoRef.current;
       if (videoEl) {
         try {
+          videoEl.muted = true;
           videoEl.pause();
-          videoEl.removeAttribute('src');
-          videoEl.load();
         } catch {}
       }
       if (controlsTimerRef.current) {
@@ -109,7 +112,7 @@ export function CustomVideoPlayer({
         controlsTimerRef.current = null;
       }
     };
-  }, [finalSrc]);
+  }, []);
 
   useEffect(() => {
     setIsPlaying(false);
@@ -902,6 +905,7 @@ export function CustomVideoPlayer({
               if (videoRef.current) setDuration(videoRef.current.duration);
             }}
             onError={(e) => {
+              if (isUnmountingRef.current || !e.target.getAttribute('src')) return;
               console.error('Video load error:', e.target.error);
               setIsBuffering(false);
               setVideoError(true);

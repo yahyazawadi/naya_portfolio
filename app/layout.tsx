@@ -2,6 +2,7 @@ import { Marck_Script, Inter, La_Belle_Aurore } from "next/font/google";
 import type { Metadata } from "next";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
+import MediaProtection from "@/components/MediaProtection";
 
 export const runtime = 'edge';
 
@@ -77,6 +78,7 @@ export default function RootLayout({
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
       <body className={`${marckScript.variable} ${laBelleAurore.variable} ${inter.variable} font-sans`} suppressHydrationWarning>
+        <MediaProtection />
         <Navbar />
         <main>{children}</main>
       </body>

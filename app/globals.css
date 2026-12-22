@@ -87,6 +87,25 @@ img {
     @apply absolute bg-black/20 lg:bg-white/20 backdrop-blur-md;
   }
 
+  .navbar.dark-nav.dark-nav-sticky {
+    @apply fixed top-0 left-0 right-0 bg-[#0B1D32]/95 lg:bg-[#0B1D32]/90 border-b border-white/10 shadow-xl;
+    transition: transform 0.22s ease-out, opacity 0.22s ease-out, background-color 0.2s ease;
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  .navbar.dark-nav.dark-nav-sticky.dark-nav-hidden {
+    transform: translateY(-100%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .navbar.dark-nav.dark-nav-sticky {
+      transition: none;
+    }
+  }
+
   .navbar.dark-nav .site-logo {
     @apply lg:!text-[#48ABBF];
   }

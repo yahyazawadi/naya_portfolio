@@ -240,7 +240,7 @@ export async function moveImageBetweenGroups(
     if (idx === -1) return { error: 'Image not found in source group' };
 
     const [moved] = fromImages.splice(idx, 1);
-    toImages.push(moved);
+    toImages.unshift(moved);
 
     await db
       .prepare('UPDATE portfolio_groups SET images = ? WHERE id = ?')

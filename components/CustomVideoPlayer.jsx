@@ -95,6 +95,23 @@ export function CustomVideoPlayer({
   }, [muted]);
 
   useEffect(() => {
+    const videoEl = videoRef.current;
+    return () => {
+      if (videoEl) {
+        try {
+          videoEl.pause();
+          videoEl.removeAttribute('src');
+          videoEl.load();
+        } catch {}
+      }
+      if (controlsTimerRef.current) {
+        clearTimeout(controlsTimerRef.current);
+        controlsTimerRef.current = null;
+      }
+    };
+  }, [finalSrc]);
+
+  useEffect(() => {
     setIsPlaying(false);
     setIsBuffering(Boolean(finalSrc));
     setCurrentTime(0);
@@ -447,6 +464,7 @@ export function CustomVideoPlayer({
   function handleTimelineMouseDown(e) {
     if (e.button !== 0) return;
     e.preventDefault();
+    e.stopPropagation();
     isDraggingTimeline.current = true;
     seekFromEvent(e);
 
@@ -468,23 +486,30 @@ export function CustomVideoPlayer({
   }
 
   function handleTimelineTouchStart(e) {
+    e.stopPropagation();
     isDraggingTimeline.current = true;
     seekFromEvent(e);
 
     const handleTouchMove = (moveEvent) => {
       if (!isDraggingTimeline.current) return;
+      moveEvent.stopPropagation();
+      if (moveEvent.cancelable) moveEvent.preventDefault();
       seekFromEvent(moveEvent);
     };
 
     const handleTouchEnd = (upEvent) => {
       if (!isDraggingTimeline.current) return;
+      upEvent.stopPropagation();
       isDraggingTimeline.current = false;
+      resetControlsTimer();
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchEnd);
     };
 
-    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
     window.addEventListener('touchend', handleTouchEnd);
+    window.addEventListener('touchcancel', handleTouchEnd);
   }
 
   function formatTime(seconds) {
@@ -1007,10 +1032,18 @@ export function CustomVideoPlayer({
           {!controlsAlwaysHidden && showControls && (
             <div 
               className="cvp-bottom-overlay" 
+              data-no-lightbox-swipe="true"
               onClick={(e) => {
                 e.stopPropagation();
                 resetControlsTimer();
               }}
+              onMouseDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                resetControlsTimer();
+              }}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
               style={{
                 position: 'absolute',
                 bottom: 0, left: 0, right: 0,
@@ -1029,7 +1062,10 @@ export function CustomVideoPlayer({
                 ref={timelineRef}
                 onMouseDown={handleTimelineMouseDown}
                 onTouchStart={handleTimelineTouchStart}
-                onClick={seekFromEvent}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  seekFromEvent(e);
+                }}
                 style={{
                   width: '100%',
                   padding: '10px 0',

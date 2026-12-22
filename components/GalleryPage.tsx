@@ -84,23 +84,6 @@ function AssetWithFade({
 }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const video = isVideo(src);
-  const [el, setEl] = useState<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (!el || !video) return;
-
-    if (isPlaying) {
-      el.play().catch(() => {});
-    } else {
-      el.pause();
-    }
-  }, [el, video, isPlaying, src]);
-
-  useEffect(() => {
-    if (!el || !video || !onEnded) return;
-    el.addEventListener('ended', onEnded);
-    return () => el.removeEventListener('ended', onEnded);
-  }, [el, video, onEnded]);
 
   const posterUrl = poster || extractPosterUrl(src);
 
@@ -111,6 +94,7 @@ function AssetWithFade({
       {video ? (
         isLightbox ? (
           <CustomVideoPlayer
+            key={cleanVideoUrl(src)}
             src={cleanVideoUrl(src)}
             poster={posterUrl}
             autoPlay={true}
@@ -292,6 +276,15 @@ function Lightbox({
   }, [currentIndex]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest?.('.cvp-bottom-overlay') ||
+      target?.closest?.('.cvp-popover-anchor') ||
+      target?.closest?.('[data-no-lightbox-swipe]')
+    ) {
+      setTouchStart(null);
+      return;
+    }
     if (zoom > 1 && e.targetTouches.length === 1) {
       isDraggingRef.current = true;
       dragStartRef.current = { x: e.targetTouches[0].clientX, y: e.targetTouches[0].clientY };
@@ -320,6 +313,11 @@ function Lightbox({
 
     if (diff > 50) onNext(); // Swipe left
     if (diff < -50) onPrev(); // Swipe right
+    setTouchStart(null);
+  };
+
+  const handleTouchCancel = () => {
+    isDraggingRef.current = false;
     setTouchStart(null);
   };
 
@@ -418,6 +416,7 @@ function Lightbox({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       onClick={onClose}
     >
       <button 
@@ -719,7 +718,22 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
   const [loadingGroupImages, setLoadingGroupImages] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [showFloatingHeader, setShowFloatingHeader] = useState(false);
+  const [mountedForPortal, setMountedForPortal] = useState(false);
   const groupImagesCacheRef = useRef<Map<string, Promise<GalleryItem[]>>>(new Map());
+
+  useEffect(() => {
+    setMountedForPortal(true);
+  }, []);
+
+  useEffect(() => {
+    const onHeaderVisibility = (e: Event) => {
+      const customEvent = e as CustomEvent<{ visible?: boolean }>;
+      setShowFloatingHeader(Boolean(customEvent.detail?.visible));
+    };
+    window.addEventListener('subpageHeaderVisibility', onHeaderVisibility);
+    return () => window.removeEventListener('subpageHeaderVisibility', onHeaderVisibility);
+  }, []);
 
   const ensureGroupImages = useCallback(async (group: ArtGroup): Promise<GalleryItem[]> => {
     if (group.images.length > 0 || (group.imageCount !== undefined && group.imageCount === 0)) {
@@ -853,6 +867,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
 
   function handleSelect(group: ArtGroup) {
     setSelectedGroup(group);
+    setShowFloatingHeader(false);
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (group.images.length === 0 && (group.imageCount ?? 0) > 0) {
       setLoadingGroupImages(true);
@@ -870,6 +885,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
   }
 
   function handleBack() {
+    setShowFloatingHeader(false);
     if (selectedGroup) {
       setSelectedGroup(null);
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -911,6 +927,44 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
           </h1>
         </div>
       </div>
+
+      {/* ── Scroll-Up Floating Header Bar (sits directly beneath sticky Navbar) ── */}
+      {mountedForPortal && lightboxIndex === null && createPortal(
+        <div
+          className={`fixed left-0 right-0 z-[9500] bg-[#0F314D]/95 backdrop-blur-md border-b border-white/10 shadow-xl py-3.5 md:py-4 px-6 md:px-16 transition-all duration-200 ease-out motion-reduce:transition-none ${
+            showFloatingHeader
+              ? 'opacity-100 pointer-events-auto'
+              : 'opacity-0 pointer-events-none'
+          }`}
+          style={{
+            top: 'var(--subpage-nav-height, 0px)',
+            transform: showFloatingHeader
+              ? 'translateY(0)'
+              : 'translateY(calc(-100% - var(--subpage-nav-height, 80px)))',
+          }}
+        >
+          <div className="relative flex items-center justify-center w-full">
+            <button
+              type="button"
+              onClick={handleBack}
+              className="absolute left-0 text-[#48ABBF] hover:text-white transition-colors p-1 -ml-1"
+              aria-label="Back"
+            >
+              <ArrowLeft size={32} className="md:w-9 md:h-9" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="font-sans font-bold tracking-tight text-[#48ABBF] hover:text-[#3FE2FF] transition-colors text-center text-[18px] sm:text-[22px] md:text-[28px] lg:text-[32px] leading-tight px-12 truncate max-w-full"
+              title="Back to top"
+            >
+              {headerTitle}
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* ── Side circles ── */}
       <div className="absolute left-0 top-[280px] md:top-[320px] pointer-events-none select-none z-20">

@@ -363,6 +363,21 @@ export default function AdminDashboard() {
     setDraggedItemIndex(null);
   };
 
+  const moveGalleryItem = (index: number, direction: 'up' | 'down' | 'top') => {
+    setGallery((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const targetIndex =
+        direction === 'top' ? 0 : direction === 'up' ? index - 1 : index + 1;
+      if (targetIndex < 0 || targetIndex >= prev.length || targetIndex === index) {
+        return prev;
+      }
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(targetIndex, 0, item);
+      return next;
+    });
+  };
+
   const handleGalleryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
       const newFiles = Array.from(e.target.files).map(file => ({
@@ -371,7 +386,8 @@ export default function AdminDashboard() {
         date: '',
         id: `new-${Math.random()}-${Date.now()}`
       }));
-      setGallery(prev => [...prev, ...newFiles]);
+      setGallery(prev => [...newFiles, ...prev]);
+      e.target.value = '';
     }
   };
 
@@ -936,12 +952,64 @@ export default function AdminDashboard() {
                         draggable="true"
                         onDragStart={() => handleDragStart(i)}
                         onDragOver={(e) => handleDragOver(e, i)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          handleDragEnd();
+                        }}
                         onDragEnd={handleDragEnd}
                         className={`relative bg-[#051C30]/40 border rounded-2xl p-4 group transition-all cursor-move active:scale-[0.98] active:rotate-1 ${draggedItemIndex === i ? 'opacity-20 border-[#48ABBF] bg-[#48ABBF]/10' : 'border-white/10 hover:border-[#48ABBF]/40'}`}
                       >
-                        <div className="flex gap-6 items-start">
-                          <div className="mt-12 text-white/20 group-hover:text-[#48ABBF]/40 transition-colors">
-                            <GripVertical size={20} />
+                        <div className="flex gap-4 md:gap-6 items-start">
+                          <div
+                            className="flex flex-col items-center gap-1.5 pt-1 shrink-0"
+                            draggable="false"
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onDragStart={(e) => e.stopPropagation()}
+                          >
+                            <span className="text-[10px] font-bold text-white/40 tabular-nums">
+                              #{i + 1}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={i === 0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveGalleryItem(i, 'up');
+                              }}
+                              className="p-1.5 rounded-lg bg-white/5 hover:bg-[#48ABBF]/20 text-white/70 hover:text-[#48ABBF] disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              title="Move up"
+                              aria-label="Move item up"
+                            >
+                              <ArrowUp size={14} />
+                            </button>
+                            <GripVertical size={18} className="text-white/20 group-hover:text-[#48ABBF]/50 transition-colors" />
+                            <button
+                              type="button"
+                              disabled={i === gallery.length - 1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveGalleryItem(i, 'down');
+                              }}
+                              className="p-1.5 rounded-lg bg-white/5 hover:bg-[#48ABBF]/20 text-white/70 hover:text-[#48ABBF] disabled:opacity-25 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              title="Move down"
+                              aria-label="Move item down"
+                            >
+                              <ArrowDown size={14} />
+                            </button>
+                            {i > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveGalleryItem(i, 'top');
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-[#48ABBF]/20 text-[9px] font-bold uppercase tracking-wider text-white/50 hover:text-[#48ABBF] transition-colors cursor-pointer"
+                                title="Move to top"
+                                aria-label="Move item to top"
+                              >
+                                Top
+                              </button>
+                            )}
                           </div>
                           {/* Asset Preview */}
                           <div className="relative w-32 h-32 flex-shrink-0 rounded-xl overflow-hidden border border-white/10 bg-black/20">

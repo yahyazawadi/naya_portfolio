@@ -819,6 +819,7 @@ export function CustomVideoPlayer({
         <>
           <video
             ref={videoRef}
+            className="protected-media"
             src={resolvedUrl}
             poster={poster}
             preload="auto"

@@ -142,8 +142,9 @@ export default function SmartImage({ src, alt, className, onConverted, ...props 
         loading={(props as any).loading ?? (className?.includes('lightbox-image') ? 'eager' : 'lazy')}
         decoding="async"
         fetchPriority={(props as any).fetchPriority ?? (className?.includes('lightbox-image') ? 'high' : 'auto')}
-        className={`w-full h-full transition-transform duration-300 ${className?.includes('object-contain') ? 'object-contain' : 'object-cover'} ${className?.includes('lightbox-image') ? '' : 'group-hover/smart-image:scale-105'}`}
+        className={`protected-media w-full h-full transition-transform duration-300 ${className?.includes('object-contain') ? 'object-contain' : 'object-cover'} ${className?.includes('lightbox-image') ? '' : 'group-hover/smart-image:scale-105'}`}
       />
+      <div className="media-shield" aria-hidden="true" />
 
       {shouldShowIcon && (
         <div className="absolute top-2 right-2 flex items-center gap-2 z-50">

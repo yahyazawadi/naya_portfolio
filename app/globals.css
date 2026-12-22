@@ -68,6 +68,26 @@ html[data-admin="true"] video {
   -webkit-touch-callout: default;
 }
 
+/* Transparent shield overlay blocks right-click "Save Image/Video As" even with browser extensions */
+html:not([data-admin="true"]) .media-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: transparent;
+}
+
+html:not([data-admin="true"]) .protected-media {
+  pointer-events: none;
+}
+
+html[data-admin="true"] .media-shield {
+  display: none;
+}
+
+html[data-admin="true"] .protected-media {
+  pointer-events: auto;
+}
+
 @layer base {
   html, body {
     @apply font-sans;

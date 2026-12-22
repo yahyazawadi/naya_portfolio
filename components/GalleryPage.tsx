@@ -109,20 +109,23 @@ function AssetWithFade({
         ) : (
           <div className="relative w-full h-full">
             {posterUrl ? (
-              <img
-                src={posterUrl}
-                alt={alt}
-                loading={eager ? 'eager' : 'lazy'}
-                decoding="async"
-                fetchPriority={eager ? 'high' : 'auto'}
-                onLoad={(e) => {
-                  setIsLoaded(true);
-                  if (onDimensions && e.currentTarget.naturalWidth && e.currentTarget.naturalHeight) {
-                    onDimensions(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight);
-                  }
-                }}
-                className={`${className} w-full h-full object-cover`}
-              />
+              <>
+                <img
+                  src={posterUrl}
+                  alt={alt}
+                  loading={eager ? 'eager' : 'lazy'}
+                  decoding="async"
+                  fetchPriority={eager ? 'high' : 'auto'}
+                  onLoad={(e) => {
+                    setIsLoaded(true);
+                    if (onDimensions && e.currentTarget.naturalWidth && e.currentTarget.naturalHeight) {
+                      onDimensions(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight);
+                    }
+                  }}
+                  className={`protected-media ${className} w-full h-full object-cover`}
+                />
+                <div className="media-shield" aria-hidden="true" />
+              </>
             ) : (
               <video
                 src={`${cleanVideoUrl(src)}#t=0.1`}

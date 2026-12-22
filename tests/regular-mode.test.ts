@@ -244,11 +244,11 @@ test('Home Page: clicking every category card opens its gallery and Back button 
       await measureOpen(`Home Card "${title}"`, href, async () => {
         await card.click();
         await page.waitForURL(`**${href}`);
-        await page.locator('button[aria-label="Back"]').waitFor({ state: 'visible' });
+        await page.locator('button[aria-label="Back"]').first().waitFor({ state: 'visible' });
       });
 
       await measureOpen(`Gallery Back button -> Home (from ${href})`, '/', async () => {
-        await page.locator('button[aria-label="Back"]').click();
+        await page.locator('button[aria-label="Back"]').first().click();
         await page.waitForURL(`${BASE_URL}/`);
         await page.evaluate(() => window.dispatchEvent(new Event('skipHero')));
       });
@@ -266,7 +266,7 @@ test('Category Galleries: clicking groups, items, lightbox controls, and back bu
     for (const category of categories) {
       await measureOpen(`Load category ${category}`, category, async () => {
         await page.goto(`${BASE_URL}${category}`, { waitUntil: 'load' });
-        await page.locator('button[aria-label="Back"]').waitFor({ state: 'visible' });
+        await page.locator('button[aria-label="Back"]').first().waitFor({ state: 'visible' });
       });
 
       const groupCards = page.locator('div.group\\/card');
@@ -348,7 +348,7 @@ test('Category Galleries: clicking groups, items, lightbox controls, and back bu
 
         // Back from group detail to category group list
         await measureOpen(`Back from group "${groupTitle}"`, category, async () => {
-          await page.locator('button[aria-label="Back"]').click();
+          await page.locator('button[aria-label="Back"]').first().click();
           await page.waitForFunction(
             (expected) =>
               document.querySelector('h1')?.textContent?.replace(/:+$/, '').trim() !== expected,
@@ -357,6 +357,134 @@ test('Category Galleries: clicking groups, items, lightbox controls, and back bu
         });
       }
     }
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('Zero uncaught page errors across public routes & admin login', async () => {
+  const routes = ['/', '/digital-art', '/traditional-art', '/graphic-design', '/animation', '/admin/login'];
+  const page = await openRegularPage({ width: 1280, height: 800 });
+  const pageErrors: string[] = [];
+
+  page.on('pageerror', (err) => {
+    pageErrors.push(`${page.url()} -> ${err.message}`);
+  });
+
+  try {
+    for (const route of routes) {
+      await measureOpen(`Health check ${route}`, route, async () => {
+        const res = await page.goto(`${BASE_URL}${route}`, { waitUntil: 'domcontentloaded' });
+        assert.ok(res && res.status() < 400, `${route} returned HTTP ${res?.status()}`);
+        await page.waitForTimeout(300);
+      });
+    }
+    assert.equal(pageErrors.length, 0, `Uncaught page errors:\n${pageErrors.join('\n')}`);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('Mobile scroll-up shows both Navbar and Gallery header bar without overlap', async () => {
+  const page = await openRegularPage({ width: 390, height: 844 });
+  try {
+    await page.goto(`${BASE_URL}/digital-art`, { waitUntil: 'load' });
+    await page.locator('button[aria-label="Back"]').first().waitFor({ state: 'visible' });
+
+    // Scroll down past threshold
+    await page.evaluate(() => window.scrollTo({ top: 700, behavior: 'instant' }));
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.scrollTo({ top: 820, behavior: 'instant' }));
+    await page.waitForTimeout(250);
+
+    // Scroll back up to trigger floating navbar + header bar
+    await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
+    await page.waitForTimeout(350);
+
+    const layout = await page.evaluate(() => {
+      const nav = document.querySelector('nav.navbar');
+      const stickyBar = document.querySelector('div.fixed.left-0.right-0.z-\\[9500\\]');
+      const navRect = nav?.getBoundingClientRect();
+      const barRect = stickyBar?.getBoundingClientRect();
+      return {
+        navClasses: nav?.className || '',
+        barClasses: stickyBar?.className || '',
+        navBottom: navRect?.bottom ?? -1,
+        barTop: barRect?.top ?? -1,
+        barHeight: barRect?.height ?? 0,
+      };
+    });
+
+    assert.ok(layout.navClasses.includes('dark-nav-sticky'), `Expected dark-nav-sticky on scroll up, got: ${layout.navClasses}`);
+    assert.ok(!layout.navClasses.includes('dark-nav-hidden'), `Navbar should be visible on scroll up, got: ${layout.navClasses}`);
+    assert.ok(layout.barClasses.includes('opacity-100'), `Gallery floating header should be visible on scroll up, got: ${layout.barClasses}`);
+    assert.ok(layout.barTop >= layout.navBottom - 3, `Floating header (top=${layout.barTop}) overlaps navbar (bottom=${layout.navBottom})`);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test('Animation video lightbox loads without error overlay and ignores swipe navigation', async () => {
+  const page = await openRegularPage({ width: 390, height: 844 });
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  try {
+    await page.goto(`${BASE_URL}/animation`, { waitUntil: 'load' });
+    const firstGroup = page.locator('div.group\\/card').first();
+    if ((await firstGroup.count()) === 0) return;
+
+    await firstGroup.click();
+    await page.locator('[id^="gallery-item-"]:visible').first().waitFor({ state: 'visible' });
+
+    const firstItem = page.locator('[id^="gallery-item-"]:visible').first();
+    await firstItem.click();
+    await page.locator('button[aria-label="Close"]').waitFor({ state: 'visible' });
+    await page.waitForTimeout(1000);
+
+    const errorVisible = await page.locator('text=Video not available or failed to load').isVisible().catch(() => false);
+    assert.equal(errorVisible, false, 'Video lightbox must not show "Video not available or failed to load"');
+
+    const indicator = page.locator('div', { hasText: /^\d+ \/ \d+$/ }).last();
+    const beforeText = (await indicator.innerText()).trim();
+
+    // Check if this slide is a video player
+    const hasVideoPlayer = (await page.locator('.cvp-player-container').count()) > 0;
+    if (hasVideoPlayer) {
+      await page.evaluate(() => {
+        const target = document.querySelector('.cvp-player-container');
+        if (!target) return;
+        const makeTouch = (x: number, y: number) =>
+          new Touch({ identifier: 1, target, clientX: x, clientY: y, pageX: x, pageY: y });
+        target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [makeTouch(250, 400)], targetTouches: [makeTouch(250, 400)], changedTouches: [makeTouch(250, 400)] }));
+        target.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [makeTouch(80, 400)], targetTouches: [makeTouch(80, 400)], changedTouches: [makeTouch(80, 400)] }));
+        target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [makeTouch(80, 400)] }));
+      });
+      await page.waitForTimeout(300);
+      const afterText = (await indicator.innerText()).trim();
+      assert.equal(afterText, beforeText, `Swiping on video changed slide from "${beforeText}" to "${afterText}"`);
+
+      // Verify timeline bar stays present & receives continuous touchmove without changing slide
+      const timeline = page.locator('[data-cvp-timeline="true"]');
+      if ((await timeline.count()) > 0) {
+        const box = await timeline.boundingBox();
+        if (box) {
+          await page.evaluate(({ x0, x1, y }) => {
+            const tl = document.querySelector('[data-cvp-timeline="true"]');
+            if (!tl) return;
+            const t = (x: number) => new Touch({ identifier: 2, target: tl, clientX: x, clientY: y, pageX: x, pageY: y });
+            tl.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [t(x0)], targetTouches: [t(x0)], changedTouches: [t(x0)] }));
+            tl.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [t((x0 + x1) / 2)], targetTouches: [t((x0 + x1) / 2)], changedTouches: [t((x0 + x1) / 2)] }));
+            tl.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [t(x1)], targetTouches: [t(x1)], changedTouches: [t(x1)] }));
+            tl.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [t(x1)] }));
+          }, { x0: box.x + 10, x1: box.x + box.width - 10, y: box.y + box.height / 2 });
+          const afterDragText = (await indicator.innerText()).trim();
+          assert.equal(afterDragText, beforeText, `Dragging timeline changed slide from "${beforeText}" to "${afterDragText}"`);
+        }
+      }
+    }
+
+    assert.equal(pageErrors.length, 0, `Page errors on video lightbox:\n${pageErrors.join('\n')}`);
   } finally {
     await page.context().close();
   }

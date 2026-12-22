@@ -493,27 +493,20 @@ export function CustomVideoPlayer({
     e.stopPropagation();
     isDraggingTimeline.current = true;
     seekFromEvent(e);
+  }
 
-    const handleTouchMove = (moveEvent) => {
-      if (!isDraggingTimeline.current) return;
-      moveEvent.stopPropagation();
-      if (moveEvent.cancelable) moveEvent.preventDefault();
-      seekFromEvent(moveEvent);
-    };
+  function handleTimelineTouchMove(e) {
+    if (!isDraggingTimeline.current) return;
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    seekFromEvent(e);
+  }
 
-    const handleTouchEnd = (upEvent) => {
-      if (!isDraggingTimeline.current) return;
-      upEvent.stopPropagation();
-      isDraggingTimeline.current = false;
-      resetControlsTimer();
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchend', handleTouchEnd);
-      window.removeEventListener('touchcancel', handleTouchEnd);
-    };
-
-    window.addEventListener('touchmove', handleTouchMove, { passive: false });
-    window.addEventListener('touchend', handleTouchEnd);
-    window.addEventListener('touchcancel', handleTouchEnd);
+  function handleTimelineTouchEnd(e) {
+    if (!isDraggingTimeline.current) return;
+    e.stopPropagation();
+    isDraggingTimeline.current = false;
+    resetControlsTimer();
   }
 
   function formatTime(seconds) {
@@ -1047,8 +1040,6 @@ export function CustomVideoPlayer({
                 e.stopPropagation();
                 resetControlsTimer();
               }}
-              onTouchMove={(e) => e.stopPropagation()}
-              onTouchEnd={(e) => e.stopPropagation()}
               style={{
                 position: 'absolute',
                 bottom: 0, left: 0, right: 0,
@@ -1065,8 +1056,12 @@ export function CustomVideoPlayer({
               {/* Timeline seekable slider bar with generous hit area & full drag/click support */}
               <div 
                 ref={timelineRef}
+                data-cvp-timeline="true"
                 onMouseDown={handleTimelineMouseDown}
                 onTouchStart={handleTimelineTouchStart}
+                onTouchMove={handleTimelineTouchMove}
+                onTouchEnd={handleTimelineTouchEnd}
+                onTouchCancel={handleTimelineTouchEnd}
                 onClick={(e) => {
                   e.stopPropagation();
                   seekFromEvent(e);

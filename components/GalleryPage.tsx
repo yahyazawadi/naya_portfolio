@@ -940,6 +940,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
       {/* ── Scroll-Up Floating Header Bar (sits directly beneath sticky Navbar) ── */}
       {mountedForPortal && lightboxIndex === null && createPortal(
         <div
+          aria-hidden={!showFloatingHeader}
           className={`fixed left-0 right-0 z-[9500] bg-[#0F314D]/95 backdrop-blur-md border-b border-white/10 shadow-xl py-3.5 md:py-4 px-6 md:px-16 transition-all duration-200 ease-out motion-reduce:transition-none ${
             showFloatingHeader
               ? 'opacity-100 pointer-events-auto'
@@ -955,6 +956,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
           <div className="relative flex items-center justify-center w-full">
             <button
               type="button"
+              tabIndex={showFloatingHeader ? 0 : -1}
               onClick={handleBack}
               className="absolute left-0 text-[#48ABBF] hover:text-white transition-colors p-1 -ml-1"
               aria-label="Back"
@@ -964,6 +966,7 @@ export default function GalleryPage({ title, groups: initialGroups }: GalleryPag
 
             <button
               type="button"
+              tabIndex={showFloatingHeader ? 0 : -1}
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               className="font-sans font-bold tracking-tight text-[#48ABBF] hover:text-[#3FE2FF] transition-colors text-center text-[18px] sm:text-[22px] md:text-[28px] lg:text-[32px] leading-tight px-12 truncate max-w-full"
               title="Back to top"

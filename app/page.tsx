@@ -41,22 +41,13 @@ export default async function Home() {
         </div>
 
         <div className="relative w-full -mt-[36vw] md:-mt-[40vw] z-60">
-          {/* Upper cloud layer */}
+          {/* Single pre-composited cloud image (exact same height as original 2-cloud stack) */}
           <img
-            src="/images/cloud_small_1.webp"
+            src="/images/mobile_clouds_merged.webp"
             alt=""
-            loading="lazy"
+            loading="eager"
             decoding="async"
             className="relative w-full h-auto block z-10"
-          />
-
-          {/* Lower cloud layer */}
-          <img
-            src="/images/cloud_small_2.webp"
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="relative w-full h-auto block z-10 -mt-[12vw] opacity-[0.65]"
           />
 
           {/* Character + Vectors overlay */}

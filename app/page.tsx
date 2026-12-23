@@ -45,7 +45,7 @@ export default async function Home() {
           <img
             src="/images/mobile_clouds_merged.webp"
             alt=""
-            loading="eager"
+            loading="lazy"
             decoding="async"
             className="relative w-full h-auto block z-10"
           />

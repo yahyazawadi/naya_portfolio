@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import Image from "next/image";
 
 const layers = [
@@ -38,24 +38,135 @@ const glareLayers = [
   { left: '65%', top: '230%', scale: 0.9, opacity: 0.4 },
 ];
 
+// Dense cloud reveal: Balanced layers below the character's feet
+const cloudGroups = [
+  { count: 4, margin: "-mt-[30vw]" },
+  { count: 4, margin: "-mt-[45vw]" },
+  { count: 4, margin: "-mt-[45vw]" },
+  { count: 4, margin: "-mt-[45vw]" },
+  { count: 4, margin: "-mt-[45vw]" },
+  { count: 4, margin: "-mt-[45vw]" },
+  { count: 4, margin: "-mt-[45vw]" },
+];
+
 const STEPS = [0, 350, 1480];
+const HALF_WHEEL = 100; // Start clouds almost immediately
+const FULL_ROTATION = 200; // Start Naya reveal much sooner
+const NAYA_STUCK_THRESHOLD = 450; // Adjusted for earlier arrival
 
 export default function HeroParallax() {
   const [isDesktop, setIsDesktop] = useState(true);
-  const [smoothScroll, setSmoothScroll] = useState(0);
-  const [winHeight, setWinHeight] = useState(1000);
+  const [currentStep, setCurrentStep] = useState(0);
 
   const scrollYRef = useRef(0);
   const smoothScrollRef = useRef(0);
-  const [currentStep, setCurrentStep] = useState(0);
+  const winHeightRef = useRef(1000);
   const stepRef = useRef(0);
   const isAnimatingRef = useRef(false);
+  const isHeroDoneRef = useRef(false);
   const requestRef = useRef<number | undefined>(undefined);
+
+  // Direct DOM refs — updated inside rAF with zero React re-renders
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const citySectionRef = useRef<HTMLDivElement>(null);
+  const glareRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const layerRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const cloudPillarRef = useRef<HTMLDivElement>(null);
+  const nayaContainerRef = useRef<HTMLDivElement>(null);
+  const nayaCirclesRef = useRef<HTMLImageElement>(null);
+  const nayaImgRef = useRef<HTMLDivElement>(null);
+
+  const applyFrame = useCallback((smoothScroll: number) => {
+    const isPastHero = smoothScroll > 1400; // Triggers before STEPS[3]=1500 asymptote
+
+    if (isPastHero !== isHeroDoneRef.current) {
+      isHeroDoneRef.current = isPastHero;
+      if (isPastHero && window.innerWidth > 1024) {
+        document.documentElement.classList.add('hero-done');
+      } else {
+        document.documentElement.classList.remove('hero-done');
+      }
+    }
+
+    const overlay = overlayRef.current;
+    if (overlay) {
+      const overlayFade = smoothScroll > 900
+        ? Math.max(0, 1 - (smoothScroll - 900) / 500)
+        : 1;
+      overlay.style.display = isPastHero ? 'none' : 'block';
+      overlay.style.opacity = String(overlayFade);
+    }
+
+    if (isPastHero) return;
+
+    const totalScrollHeight = winHeightRef.current * 1.4; // Reduced overall scroll distance
+    const globalProgress = Math.min(Math.max(smoothScroll / totalScrollHeight, 0), 1);
+    const cloudActiveScroll = Math.max(0, smoothScroll - HALF_WHEEL);
+    const cloudOpacity = 0.5 + Math.min(cloudActiveScroll / 300, 0.5);
+    const nayaProgress = Math.min(Math.max((smoothScroll - FULL_ROTATION) / 150, 0), 1);
+    const nayaOpacity = Math.min(Math.max((smoothScroll - FULL_ROTATION) / 80, 0), 1);
+    const nayaStuckOffset = Math.max(0, smoothScroll - NAYA_STUCK_THRESHOLD);
+
+    // 1. City skyline & lens flares
+    const citySection = citySectionRef.current;
+    if (citySection) {
+      const cityOpacity = 1 - nayaProgress;
+      citySection.style.opacity = String(cityOpacity);
+      citySection.style.visibility = cityOpacity <= 0 ? 'hidden' : 'visible';
+    }
+
+    if (nayaProgress < 1) {
+      for (let i = 0; i < glareLayers.length; i++) {
+        const el = glareRefs.current[i];
+        if (el) {
+          el.style.transform = `translate3d(0, ${globalProgress * -15000}px, 0) scale(${glareLayers[i].scale * 0.85})`;
+        }
+      }
+
+      for (let i = 0; i < layers.length; i++) {
+        const el = layerRefs.current[i];
+        if (el) {
+          el.style.transform = `translate3d(0, ${globalProgress * layers[i].speed * 400}px, 0) scale(${1 + globalProgress * 0.15})`;
+        }
+      }
+    }
+
+    // 2. Cloud pillar
+    const cloudPillar = cloudPillarRef.current;
+    if (cloudPillar) {
+      cloudPillar.style.transform = `translate3d(0, -${cloudActiveScroll * 4.5}px, 0) scale(0.85)`;
+      cloudPillar.style.opacity = String(cloudOpacity);
+    }
+
+    // 3. Naya & circles
+    const nayaContainer = nayaContainerRef.current;
+    if (nayaContainer) {
+      nayaContainer.style.transform = `translate3d(0, ${(1 - nayaProgress) * 100}vh, 0) translate3d(0, -${nayaStuckOffset * 4.5}px, 0) scale(${(1 + globalProgress * 0.1) * 0.85})`;
+      nayaContainer.style.opacity = String(nayaOpacity);
+    }
+
+    const nayaCircles = nayaCirclesRef.current;
+    if (nayaCircles) {
+      nayaCircles.style.opacity = String(0.6 + nayaProgress * 0.4);
+    }
+
+    const nayaImg = nayaImgRef.current;
+    if (nayaImg) {
+      nayaImg.style.transform = `translate3d(0, ${globalProgress * -150}px, 0)`;
+    }
+  }, []);
 
   useEffect(() => {
     const handleResize = () => {
-      setIsDesktop(window.innerWidth > 1024);
-      setWinHeight(window.innerHeight);
+      const desktop = window.innerWidth > 1024;
+      setIsDesktop(desktop);
+      winHeightRef.current = window.innerHeight;
+      if (!desktop) {
+        document.documentElement.classList.remove('hero-done');
+        isHeroDoneRef.current = false;
+      } else {
+        applyFrame(smoothScrollRef.current);
+      }
     };
     handleResize();
     window.addEventListener("resize", handleResize);
@@ -105,7 +216,7 @@ export default function HeroParallax() {
       if (Math.abs(diff) <= 0.1) {
         if (prev !== scrollYRef.current) {
           smoothScrollRef.current = scrollYRef.current;
-          setSmoothScroll(scrollYRef.current);
+          applyFrame(scrollYRef.current);
         }
         requestRef.current = undefined;
         return;
@@ -115,7 +226,7 @@ export default function HeroParallax() {
       const factor = prev < 350 ? 0.012 : 0.03;
       const next = prev + diff * factor;
       smoothScrollRef.current = next;
-      setSmoothScroll(next);
+      applyFrame(next);
       requestRef.current = requestAnimationFrame(animate);
     };
 
@@ -140,7 +251,7 @@ export default function HeroParallax() {
       setCurrentStep(STEPS.length - 1);
       scrollYRef.current = STEPS[STEPS.length - 1];
       smoothScrollRef.current = 1500;
-      setSmoothScroll(1500); // Push past 1400 immediately to unlock scroll
+      applyFrame(1500); // Push past 1400 immediately to unlock scroll
       if (requestRef.current !== undefined) {
         cancelAnimationFrame(requestRef.current);
         requestRef.current = undefined;
@@ -158,7 +269,7 @@ export default function HeroParallax() {
       window.removeEventListener("skipHero", handleSkipHero);
       if (requestRef.current !== undefined) cancelAnimationFrame(requestRef.current);
     };
-  }, []);
+  }, [applyFrame]);
 
   // Clean up hero-done class on unmount
   useEffect(() => {
@@ -166,16 +277,6 @@ export default function HeroParallax() {
       document.documentElement.classList.remove('hero-done');
     };
   }, []);
-
-  // Restore scroll once the hero is done (smoothScroll crosses threshold once)
-  const isHeroDone = smoothScroll > 1400;
-  useEffect(() => {
-    if (isHeroDone && isDesktop) {
-      document.documentElement.classList.add('hero-done');
-    } else {
-      document.documentElement.classList.remove('hero-done');
-    }
-  }, [isHeroDone, isDesktop]);
 
   // Step 2 (dark blue bg) → white navbar text; steps 0 & 1 (light cloud bg) → dark text
   useEffect(() => {
@@ -189,40 +290,14 @@ export default function HeroParallax() {
     };
   }, [currentStep]);
 
+  // Sync initial DOM styles on mount / switching back to desktop
+  useEffect(() => {
+    if (isDesktop) {
+      applyFrame(smoothScrollRef.current);
+    }
+  }, [isDesktop, applyFrame]);
+
   if (!isDesktop) return null;
-
-  // FINAL SYNCED TRIGGERS: Coordinated for a fast, punchy reveal
-  const HALF_WHEEL = 100; // Start clouds almost immediately
-  const FULL_ROTATION = 200; // Start Naya reveal much sooner
-
-  const totalScrollHeight = winHeight * 1.4; // Reduced overall scroll distance
-  const isPastHero = smoothScroll > 1400; // Triggers before STEPS[3]=1500 asymptote
-
-  const globalProgress = Math.min(Math.max(smoothScroll / totalScrollHeight, 0), 1);
-  const cloudActiveScroll = Math.max(0, smoothScroll - HALF_WHEEL);
-  const cloudOpacity = 0.5 + Math.min(cloudActiveScroll / 300, 0.5);
-  const nayaProgress = Math.min(Math.max((smoothScroll - FULL_ROTATION) / 150, 0), 1);
-  const nayaOpacity = Math.min(Math.max((smoothScroll - FULL_ROTATION) / 80, 0), 1);
-
-  // Dense cloud reveal: Balanced layers below the character's feet
-  const cloudGroups = [
-    { count: 4, margin: "-mt-[30vw]" },
-    { count: 4, margin: "-mt-[45vw]" },
-    { count: 4, margin: "-mt-[45vw]" },
-    { count: 4, margin: "-mt-[45vw]" },
-    { count: 4, margin: "-mt-[45vw]" },
-    { count: 4, margin: "-mt-[45vw]" },
-    { count: 4, margin: "-mt-[45vw]" },
-  ];
-
-  // Naya's "Stuck" logic: once she is revealed, she hooks onto the clouds and moves up
-  const nayaStuckThreshold = 450; // Adjusted for earlier arrival
-  const nayaStuckOffset = Math.max(0, smoothScroll - nayaStuckThreshold);
-
-  // Overlay fade: clouds/Naya are off-screen by ~850, fade dark bg to reveal portfolio
-  const overlayFade = smoothScroll > 900
-    ? Math.max(0, 1 - (smoothScroll - 900) / 500)
-    : 1;
 
   return (
     <div className="relative w-full h-0 bg-[#0B1D32]">
@@ -240,58 +315,58 @@ export default function HeroParallax() {
       `}} />
 
       <div
+        ref={overlayRef}
         className="fixed inset-0 bg-[#0B1D32] overflow-hidden pointer-events-none"
         style={{
-          display: isPastHero ? 'none' : 'block',
-          opacity: overlayFade,
+          display: 'block',
+          opacity: 1,
           zIndex: 9999
         }}
       >
 
         {/* 1. CITY SKYLINE & LENS FLARES */}
-        <div className="absolute inset-0 w-full h-full z-10" style={{ opacity: 1 - nayaProgress }}>
+        <div
+          ref={citySectionRef}
+          className="absolute inset-0 w-full h-full z-10"
+          style={{ opacity: 1 }}
+        >
 
-          {/* HIGH-SPEED CITY GLARES (Lens Flares) - Doubled & Intensified */}
+          {/* HIGH-SPEED CITY GLARES (Lens Flares) - Pre-composited doubled flare (21 vs 42 draws) */}
           {glareLayers.map((glare, i) => (
             <div
               key={`glare-${i}`}
-              className="absolute pointer-events-none mix-blend-screen"
+              ref={(el) => { glareRefs.current[i] = el; }}
+              className="absolute pointer-events-none mix-blend-screen will-change-transform"
               style={{
                 left: glare.left,
                 top: glare.top,
                 zIndex: 25,
-                width: '65vw',
-                // Constant fast velocity, but takes longer to be covered by clouds
-                transform: `translateY(${globalProgress * -15000}px) scale(${glare.scale * 0.85})`,
+                width: '70.2vw',
+                marginLeft: '-5.2vw',
+                transformOrigin: '53.7% 46.3%',
+                transform: `translate3d(0, 0, 0) scale(${glare.scale * 0.85})`,
                 opacity: 1.0
               }}
             >
-              <Image
-                src="/images/cityglare5.webp"
+              <img
+                src="/images/cityglare_doubled.webp"
                 alt=""
-                width={800}
-                height={800}
-                className="w-full h-auto"
+                width={2076}
+                height={1228}
+                className="w-full h-auto block"
+                decoding="async"
               />
-              <div className="absolute inset-0 translate-x-[-8%] translate-y-[8%] opacity-70">
-                <Image
-                  src="/images/cityglare5.webp"
-                  alt=""
-                  width={800}
-                  height={800}
-                  className="w-full h-auto"
-                />
-              </div>
             </div>
           ))}
 
-          {layers.map((layer) => (
+          {layers.map((layer, i) => (
             <div
               key={layer.src}
-              className="absolute inset-0 w-full h-full"
+              ref={(el) => { layerRefs.current[i] = el; }}
+              className="absolute inset-0 w-full h-full will-change-transform"
               style={{
                 zIndex: layer.z,
-                transform: `translateY(${globalProgress * layer.speed * 400}px) scale(${1 + globalProgress * 0.15})`,
+                transform: 'translate3d(0, 0, 0) scale(1)',
               }}
             >
               <img src={layer.src} alt="" className="w-full h-full object-cover object-top" fetchPriority="high" loading="eager" />
@@ -301,60 +376,30 @@ export default function HeroParallax() {
 
         {/* 2. PROGRESSIVE HYBRID CLOUD PILLAR */}
         <div
-          className="absolute top-[75%] left-0 w-full z-30 flex flex-col items-center"
+          ref={cloudPillarRef}
+          className="absolute top-[75%] left-0 w-full z-30 flex flex-col items-center will-change-transform"
           style={{
-            // velocity remains 4.5px for the cinematic feel
-            transform: `translateY(-${cloudActiveScroll * 4.5}px) scale(0.85)`,
-            opacity: cloudOpacity
+            transform: 'translate3d(0, 0, 0) scale(0.85)',
+            opacity: 0.5
           }}
         >
           <div className="w-full flex flex-col items-center">
-            {cloudGroups.map((group, index) => {
-              // Pick cycles: each group slot gets a unique variant from the 6 available.
-              // The variants are ultra-wide (~5:1) vs the old 16:9 clouds.
-              // We lock every slot to 16:9 height (56.25vw) using aspect-video + object-cover
-              // so the layout geometry is identical to what the old cloud_up/down produced.
-              const pick = (offset: number) =>
-                `/images/cloud_variant_${((index * 2 + offset) % 6) + 1}.webp`;
-
-              // Shared wrapper: locks rendered height to 56.25vw (= original 1920×1080 at 100vw)
-              // We use flex centering and allow the wide images to overflow the screen horizontally
-              // This prevents the sharp clipping edges when translated.
-              const CloudSlot = ({ src, className = "" }: { src: string; className?: string }) => (
-                <div className={`relative w-full h-[56.25vw] flex justify-center items-center ${className}`}>
-                  <img src={src} alt="" className="h-full w-auto max-w-none pointer-events-none" loading="lazy" fetchPriority="low" />
-                </div>
-              );
-
-              return (
-                <div
-                  key={index}
-                  className={`relative w-full ${index > 0 ? group.margin : ""}`}
-                >
-                  {/* Base layer */}
-                  <CloudSlot src={pick(0)} />
-
-                  {/* Overlay layer — flipped horizontally */}
-                  <div className="absolute inset-0 w-full h-full opacity-95 scale-x-[-1]">
-                    <CloudSlot src={pick(1)} />
-                  </div>
-
-                  {/* 3rd layer (groups with count ≥ 3) */}
-                  {group.count >= 3 && (
-                    <div className="absolute inset-0 w-full h-full opacity-90 translate-x-[5%] -translate-y-[3%]">
-                      <CloudSlot src={pick(2)} />
-                    </div>
-                  )}
-
-                  {/* 4th layer (groups with count === 4) — flipped */}
-                  {group.count === 4 && (
-                    <div className="absolute inset-0 w-full h-full opacity-85 -translate-x-[5%] translate-y-[3%] scale-x-[-1]">
-                      <CloudSlot src={pick(3)} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {cloudGroups.map((group, index) => (
+              <div
+                key={index}
+                className={`relative w-full h-[56.25vw] flex justify-center items-center ${index > 0 ? group.margin : ""}`}
+              >
+                <img
+                  src={`/images/cloud_group_${index % 3}.webp`}
+                  alt=""
+                  width={2600}
+                  height={764}
+                  className="h-[106.11%] w-auto max-w-none pointer-events-none"
+                  loading="eager"
+                  decoding="async"
+                />
+              </div>
+            ))}
 
             <div
               className="w-full h-[100vh] bg-[#0B1D32] -mt-[60vw]"
@@ -365,32 +410,45 @@ export default function HeroParallax() {
 
         {/* 3. NAYA & CIRCLES */}
         <div
-          className="absolute inset-0 z-40 flex items-center justify-center pt-0 mt-0"
+          ref={nayaContainerRef}
+          className="absolute inset-0 z-40 flex items-center justify-center pt-0 mt-0 will-change-transform"
           style={{
-            transform: `translateY(${(1 - nayaProgress) * 100}vh) translateY(-${nayaStuckOffset * 4.5}px) scale(${(1 + globalProgress * 0.1) * 0.85})`,
-            opacity: nayaOpacity
+            transform: 'translate3d(0, 100vh, 0) translate3d(0, 0, 0) scale(0.85)',
+            opacity: 0
           }}
         >
           <Image
+            ref={nayaCirclesRef}
             src="/vectors/mainpagebackgroundcirclescopy.webp"
             alt=""
             width={1865}
             height={562}
             className="absolute w-[120%] max-w-none h-auto"
             style={{
-              opacity: 0.6 + (nayaProgress * 0.4)
+              opacity: 0.6
             }}
           />
-          <Image
-            src="/images/nayaherself.webp"
-            alt="Naya"
-            width={1200}
-            height={1697}
-            className="relative w-[55%] max-w-[800px] h-auto z-10 drop-shadow-[0_45px_45px_rgba(0,0,0,0.8)]"
+          <div
+            ref={nayaImgRef}
+            className="relative w-[55%] max-w-[800px] aspect-[1200/1697] z-10 will-change-transform"
             style={{
-              transform: `translateY(${globalProgress * -150}px)`,
+              transform: 'translate3d(0, 0, 0)',
             }}
-          />
+          >
+            <img
+              src="/images/nayaherself_shadow.webp"
+              alt="Naya"
+              width={1400}
+              height={1932}
+              className="absolute max-w-none pointer-events-none"
+              style={{
+                width: '116.6667%',
+                left: '-8.3333%',
+                top: '-3.5356%',
+              }}
+              decoding="async"
+            />
+          </div>
         </div>
 
       </div>
